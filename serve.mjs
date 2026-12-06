@@ -113,6 +113,7 @@ function serve(dir, port) {
   const token = randomBytes(16).toString("hex");
   const state = join(homedir(), ".cache", "explain-html", basename(dir));
   mkdirSync(state, { recursive: true });
+  rmSync(join(dir, "return.md"), { force: true }); // an earlier reading's: not this one's to read
   // As text, so a character split between chunks stays whole. Past 1 MB: null. Object(): a JSON null reads as {}.
   const body = (req) => new Promise((ok) => {
     let b = "";
@@ -140,6 +141,15 @@ function serve(dir, port) {
       if (path === "/__explain/qa") {
         res.writeHead(200, { "content-type": TYPES[".json"], "cache-control": "no-store" });
         return res.end(JSON.stringify(readQa(dir).filter((e) => e.page === at.page).map(({ selector, text, q, a, at }) => ({ selector, text, q, a, at }))));
+      }
+      // Done reading: the reader's words for the conversation, then the server stops (its end tells the agent).
+      if (path === "/__explain/finish") {
+        const text = String(b.text ?? "").trim().slice(0, 20000);
+        writeFileSync(join(dir, "return.md"), text ? `${text}\n` : "（元の作業に伝えることはありません）\n");
+        res.writeHead(204);
+        res.end();
+        console.log(`終えた：${join(dir, "return.md")}`);
+        return setTimeout(() => process.exit(0), 300);
       }
       if (path === "/__explain/forget") { forget(dir, String(b.at ?? "")); res.writeHead(204); return res.end(); }
       if (path === "/__explain/send") {

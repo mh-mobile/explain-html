@@ -18,6 +18,7 @@
   .bar { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; }
   button { border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer; background: #1f2937; color: #f9fafb; box-shadow: 0 2px 8px #0005; }
   button.on { background: #2563eb; }
+  button:disabled { opacity: .5; cursor: default; }
   .panel { position: fixed; right: 16px; bottom: 64px; width: min(440px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow: hidden;
     background: Canvas; color: CanvasText; border: 1px solid #8886; border-radius: 12px; padding: 14px; box-shadow: 0 8px 24px #0006; display: none; }
   /* Only the log scrolls: the question box and 閉じる stay in sight */
@@ -44,13 +45,19 @@
   <div class="row"><button class="close">閉じる</button><button class="go">聞く</button></div>
   <div class="log" aria-live="polite"></div>
 </div>
-<div class="bar"><button class="pick" aria-pressed="false" title="押してから、聞きたい所をクリック">? 質問</button><button class="talk" title="これまでの問答を開く・閉じる" hidden></button><button class="send" title="ArtiTail へ送る">ArtiTail へ</button></div>`;
+<div class="panel done">
+  <div class="what">読み終えたら、ここで閉じる。書いたことは、元の会話のエージェントに届く（なくてもよい）</div>
+  <textarea class="back" aria-label="元の作業に伝えること" placeholder="元の作業に伝えたいこと（分かったこと、直してほしい所など）"></textarea>
+  <div class="row"><button class="close">やめる</button><button class="finish">メインに送って閉じる</button></div>
+</div>
+<div class="bar"><button class="pick" aria-pressed="false" title="押してから、聞きたい所をクリック">? 質問</button><button class="talk" title="これまでの問答を開く・閉じる" hidden></button><button class="send" title="ArtiTail へ送る">ArtiTail へ</button><button class="end" title="読み終えて、元の会話に戻る">終える</button></div>`;
   // On <html>: a transformed body would move fixed things, and a page may rewrite body.innerHTML
   document.documentElement.append(host);
   const $ = (s) => root.querySelector(s);
   const panel = $(".panel");
   const text = $("textarea");
   const log = $(".log");
+  const done = $(".done");
 
   // A CSS path the agent can find again: an id where there is one, else tag:nth-of-type up to it or to body.
   const pathOf = (el) => {
@@ -99,6 +106,7 @@
     chosen = { selector: pathOf(el), text: (el.innerText ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 300), html: el.outerHTML.slice(0, 6000) };
     post("here", { page: location.pathname, ...chosen });
     $(".what").textContent = `選んだ所：${chosen.text || chosen.selector}`;
+    done.classList.remove("open");
     panel.classList.add("open");
     text.focus();
   }, true);
@@ -179,16 +187,16 @@
     }
   };
   $(".go").onclick = ask;
-  $(".close").onclick = () => panel.classList.remove("open");
+  root.querySelectorAll(".close").forEach((b) => (b.onclick = () => b.closest(".panel").classList.remove("open")));
   // Back to the panel without picking again: it asks about what was picked last.
-  $(".talk").onclick = () => panel.classList.toggle("open");
+  $(".talk").onclick = () => { done.classList.remove("open"); panel.classList.toggle("open"); };
   text.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(); }
   });
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     if (picking) setPicking(false);
-    else panel.classList.remove("open");
+    else root.querySelectorAll(".panel").forEach((p) => p.classList.remove("open"));
   }, true);
 
   // In the log, not in .what: one line there would cut the URL or the error short
@@ -210,5 +218,20 @@
     }
     Object.assign(button, { disabled: false, textContent: "ArtiTail へ" });
     log.scrollTop = 0;
+  };
+
+  // Done reading: what to tell the conversation goes to return.md, and the server stops. The agent that started it
+  // hears it end and reads that, with qa.jsonl.
+  $(".end").onclick = () => { panel.classList.remove("open"); done.classList.toggle("open"); $(".back").focus(); };
+  $(".finish").onclick = async () => {
+    const said = done.querySelector(".what");
+    try {
+      const r = await post("finish", { text: $(".back").value });
+      if (!r.ok) throw failed(r);
+      said.textContent = "閉じました。元の会話に戻ってください。このタブは閉じてかまいません。";
+      root.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    } catch (e) {
+      said.textContent = `閉じられませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
+    }
   };
 })();
