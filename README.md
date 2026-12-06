@@ -49,6 +49,8 @@ ln -s ~/explain-html ~/.claude/skills/explain-html
 
 Then type `/explain-html` with a topic in a new Claude Code session.
 
+Codex should work too (untested): link it into `~/.agents/skills` instead, and mention it as `$explain-html`. Codex asks before writing outside the workspace or using the network.
+
 ## Files
 
 - `SKILL.md`: the procedure the agent follows.
