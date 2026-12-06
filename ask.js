@@ -29,7 +29,9 @@
   button.close { background: none; color: inherit; border: 1px solid #8888; box-shadow: none; }
   .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
   .turn { margin-top: 12px; padding: 10px 12px; border: 1px solid #8886; border-radius: 10px; }
-  .turn .where { font-size: 12px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head { display: flex; gap: 8px; align-items: center; }
+  .turn .where { flex: 1; font-size: 12px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button.forget { flex: none; padding: 0 8px; font-size: 12px; background: none; color: inherit; opacity: .6; box-shadow: none; border: 1px solid #8886; }
   .q { font-weight: 600; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: #2563eb26; white-space: pre-wrap; }
   .a { white-space: pre-wrap; margin-top: 8px; }
   .tool { font-size: 12px; opacity: .55; }
@@ -104,14 +106,33 @@
   // A question and its answer (or a send) as one box, the newest on top.
   const div = (className, textContent = "") => Object.assign(document.createElement("div"), { className, textContent });
   const turn = (...parts) => { const t = div("turn"); t.append(...parts); return t; };
+  const count = () => Object.assign($(".talk"), { hidden: !log.children.length, textContent: `問答（${log.children.length}）` });
   const add = (t) => {
     log.prepend(t);
     log.scrollTop = 0; // the new one is on top: show it
-    Object.assign($(".talk"), { hidden: false, textContent: `問答（${log.children.length}）` });
+    count();
+  };
+  // Once kept in qa.jsonl (under the time it was asked), a question can be forgotten: here and in the file.
+  const keptAt = (t, at) => {
+    if (!at) return;
+    t.dataset.at = at;
+    const b = Object.assign(document.createElement("button"), { className: "forget", textContent: "消す", title: "この問答を消す" });
+    b.onclick = async () => {
+      if (!confirm("この問答を消しますか？\nqa.jsonl からも消えます（ArtiTail に送った版には残ります）。")) return;
+      const r = await post("forget", { at }).catch(() => null);
+      if (!r?.ok) return alert(r ? failed(r).message : "サーバーが止まっていないか確かめてください");
+      t.remove();
+      count();
+    };
+    t.querySelector(".head").append(b);
   };
   // What the agent read, a line each （Read x）: dimmed, apart from the answer
   const answer = (ad, s) => ad.replaceChildren(...s.split("\n").flatMap((l, i) => [i ? "\n" : "", /^（\w+ .*）$/.test(l) ? Object.assign(document.createElement("span"), { className: "tool", textContent: l }) : l]));
-  const asked = (where, q) => turn(div("where", `選んだ所：${where}`), div("q", q));
+  const asked = (where, q) => {
+    const head = div("head");
+    head.append(div("where", `選んだ所：${where}`));
+    return turn(head, div("q", q));
+  };
   // The questions asked on this page before (kept in qa.jsonl), oldest first so the newest ends on top. The last
   // place asked about is picked again: 問答 then asks about it.
   post("qa", { page: location.pathname }).then((r) => (r.ok ? r.json() : [])).then((qa) => {
@@ -120,6 +141,7 @@
       t.append(div("a"));
       answer(t.lastChild, e.a);
       add(t);
+      keptAt(t, e.at);
     }
     const last = qa.at(-1);
     if (last && !chosen) {
@@ -151,6 +173,7 @@
         s += dec.decode(value, { stream: true });
         answer(ad, s);
       }
+      keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
       if (e.name !== "AbortError") ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
     }
