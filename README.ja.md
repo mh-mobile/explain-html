@@ -1,0 +1,59 @@
+# explain-html
+
+[English](README.md) | 日本語
+
+理解したいこと（PR、issue、ツールなど）を、インタラクティブな HTML の解説ページにする Claude Code のスキルです。ページは題材に合わせて自由に作ります（一歩ずつ進める図、辿れるコード、試せる操作など）。ページの好きな所を選んで質問できます。
+
+エージェントに `/explain-html <理解したいこと>` と頼むと、次の順に進みます。
+
+1. 何を判断するために読むのかを尋ねる。
+2. 題材を調べる。動かして確かめられることは動かし、確かめた内容を記録に残す。
+3. ページを書く。
+4. 見られる環境では、スマホの幅と暗い画面でも確かめる。
+5. ブラウザー（T3 Code ならプレビュー欄）に開く。
+
+ページの「終える」を押すと、エージェントが問答を読んで、分かったことを元の作業に返します。
+
+> スキルとページの操作は日本語です。[explain-video](https://github.com/mh-mobile/explain-video) の HTML 版です。
+
+## できること
+
+- **好きな所を質問する。** 「? 質問」を押し、ページの聞きたい所をクリックして、質問を書きます。答えるのは `claude -p` です。選んだ所、ページ、題材の記録を読んで答えます。答えは書かれるそばから表示され、その場所に結び付いて残ります。
+- **あとで開き直す。** 「問答」で、これまでの問答を一覧できます。問答は `qa.jsonl` に残り、ページを開き直しても出ます。「消す」で 1 件ずつ消せます。
+- **ArtiTail に送る。** 「ArtiTail へ」を押すと、ページ、記録、問答を [ArtiTail](https://github.com/mh-mobile/artitail) に送ります。2 回目からは同じ成果物の新しい版になります。
+- **ページから終える。** 「終える」を押し、元の作業に伝えることを書くと、ページのサーバーが止まります。エージェントはそこから続けます。
+
+作ったものは、すべて手元の `~/.explain-html/<日付>-<題材>/` に残ります。要らなくなったら、フォルダーごと消してください。
+
+ページは `serve.mjs` が配信し、手元（127.0.0.1）でだけ受け付けます。質問するには、起動のたびに作られる、ページだけが持つトークンが要ります。`Host` が違う要求は断ります。
+
+## 要るもの
+
+- macOS（Linux でも動くかもしれませんが、試していません）
+- [Claude Code](https://claude.com/claude-code)（質問には `claude` が答えます。Claude の利用枠を使います）
+- Node.js 18 以上
+- ArtiTail に送るには、ArtiTail の URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`）と curl
+
+## 入れ方
+
+```sh
+git clone https://github.com/mh-mobile/explain-html.git ~/explain-html
+ln -s ~/explain-html ~/.claude/skills/explain-html
+```
+
+新しい Claude Code のセッションで、`/explain-html` に続けて題材を打ちます。
+
+## ファイル
+
+- `SKILL.md`：エージェントが従う手順
+- `serve.mjs`：題材のフォルダーを配信し、質問に答える。`node serve.mjs --self-test` で自己テストを流せます。
+- `ask.js`：サーバーがページに差し込む、質問のパネル
+- `artitail.mjs`：ファイルをまとめて 1 つの成果物として ArtiTail に送る
+
+## 謝辞
+
+場所に結び付けて質問し、本筋に戻るという考え方は、[understand-mode](https://github.com/fkubota/understand-mode) と [diagwalk](https://github.com/mh-mobile/diagwalk) から借りました。コードは写していません。
+
+## ライセンス
+
+MIT または Apache-2.0 のどちらかを選べます。
