@@ -101,12 +101,14 @@ node <eh>/serve.mjs <フォルダー> [ポート]     # バックグラウンド
 頼まれたときだけ送る。ページの「ArtiTail へ」を押しても送れる。
 
 ```sh
-node <eh>/serve.mjs --send <フォルダー> <project> "<題名>"
+node <eh>/serve.mjs --send <フォルダー>
 ```
+
+題名と project は、3 で書いた `.artitail.json` から取る。変えるときは、そのファイルを直す（コマンドに題名を書くと、`"…"` の中のバッククォートや `$(…)` をシェルが動かす）。
 
 - 送るのは、`*.html`、`assets/`、`reader.md`、`checks.json`、問答（`qa.md`）だけ。`repos/` やほかのファイルは送らない。質問の仕掛けは、送るページには入らない。
 - 問答の答えは `repos/` のコードを引くので、秘密（`.env` の値、鍵など）が入ることがある。送る前に `qa.jsonl` を見る。あれば送らずに、ユーザーに伝える。
-- `<project>` は、題材のリポジトリの名前（diagwalk の PR なら `diagwalk`）。リポジトリの話でなければ `""`。
+- project は、題材のリポジトリの名前（diagwalk の PR なら `diagwalk`）。リポジトリの話でなければ `""`。
 - 送り先は `ARTITAIL_URL`、なければ `~/.diagwalk/artitail-url`（diagwalk と同じ。空の `ARTITAIL_URL` は、URL なしになる）。
 - id、project、題名は `<フォルダー>/.artitail.json` に控え、2 回目からは同じ成果物の新しい版になる。ArtiTail で消されていれば、新しく作る。
 
