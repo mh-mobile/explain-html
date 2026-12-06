@@ -22,6 +22,7 @@
     background: Canvas; color: CanvasText; border: 1px solid #8886; border-radius: 12px; padding: 14px; box-shadow: 0 8px 24px #0006; display: none; }
   /* Only the log scrolls: the question box and 閉じる stay in sight */
   .panel.open { display: flex; flex-direction: column; }
+  .panel > :not(.log) { flex-shrink: 0; } /* else a long log squeezes them */
   .log { overflow: auto; min-height: 0; flex: 1; margin: 8px -14px -14px; padding: 0 14px 14px; border-top: 1px solid #8884; }
   .what { opacity: .7; font-size: 12px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   textarea { width: 100%; min-height: 64px; resize: vertical; border-radius: 8px; padding: 8px; border: 1px solid #8888; background: Field; color: FieldText; font-size: 16px; } /* iOS zooms in below 16px */
