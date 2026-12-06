@@ -2,6 +2,7 @@
 // sent before. Copied from explain-video's steps.mjs (the same sender, other files): when a third explain-* tool comes,
 // this file moves into a module they share.
 // Sent with curl as diagwalk's P does. Where to: ARTITAIL_URL, else diagwalk's ~/.diagwalk/artitail-url.
+// As in diagwalk (where_to), an ARTITAIL_URL set but empty means no URL: the file is read only when it isn't set.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 
 export const artitailUrl = () => {
   let u = process.env.ARTITAIL_URL;
-  if (!u) try { u = readFileSync(join(homedir(), ".diagwalk", "artitail-url"), "utf8").split("\n")[0]; } catch {}
+  if (u === undefined) try { u = readFileSync(join(homedir(), ".diagwalk", "artitail-url"), "utf8").split("\n")[0]; } catch {}
   u = u?.trim().replace(/\/+$/, "");
   return u && /^https?:\/\/\S+$/.test(u) ? u : null;
 };
@@ -38,7 +39,8 @@ export function artitailReply(code, body) {
 export async function send({ memoFile, files, title, defaultTitle, project, description, tags }) {
   const url = artitailUrl();
   if (!url) throw new Error("ArtiTail の URL がない。ARTITAIL_URL に入れるか、~/.diagwalk/artitail-url に書く");
-  const memo = existsSync(memoFile) ? JSON.parse(readFileSync(memoFile, "utf8")) : {};
+  let memo = {};
+  try { if (existsSync(memoFile)) memo = Object(JSON.parse(readFileSync(memoFile, "utf8"))); } catch (e) { throw new Error(`${memoFile} が読めない：${e.message}`); }
   const meta = { title: title || memo.title || defaultTitle, project: project ?? memo.project ?? "", description, tags };
   // curl's -F ends a path at ; and takes , and " as its own
   const odd = files.find(([path, name]) => /[;,"]/.test(path + name));
@@ -48,6 +50,8 @@ export async function send({ memoFile, files, title, defaultTitle, project, desc
       const p = spawn("curl", curlArgs(url, { ...meta, id }, files), { stdio: ["ignore", "pipe", "pipe"] });
       let out = "";
       let err = "";
+      p.stdout.setEncoding("utf8");
+      p.stderr.setEncoding("utf8");
       p.stdout.on("data", (d) => (out += d));
       p.stderr.on("data", (d) => (err += d));
       p.on("error", fail);
