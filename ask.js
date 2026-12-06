@@ -228,7 +228,8 @@
     try {
       const r = await post("finish", { text: $(".back").value });
       if (!r.ok) throw failed(r);
-      said.textContent = "閉じました。元の会話に戻ってください。このタブは閉じてかまいません。";
+      // Only the message is left: nothing here works any more
+      done.replaceChildren(div("a", "閉じました。元の会話に戻ってください（エージェントがまとめに入ります）。\nこのタブは閉じてかまいません。"));
       root.querySelectorAll("button").forEach((b) => (b.disabled = true));
     } catch (e) {
       said.textContent = `閉じられませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
