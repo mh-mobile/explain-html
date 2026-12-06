@@ -105,6 +105,7 @@
   const turn = (...parts) => { const t = div("turn"); t.append(...parts); return t; };
   const add = (t) => {
     log.prepend(t);
+    log.scrollTop = 0; // the new one is on top: show it
     Object.assign($(".talk"), { hidden: false, textContent: `問答（${log.children.length}）` });
   };
   let asking = null;
@@ -149,9 +150,12 @@
 
   // In the log, not in .what: one line there would cut the URL or the error short
   $(".send").onclick = async () => {
+    if (!confirm("このページと、ここでの問答を ArtiTail に送りますか？\n前に送っていれば、同じ成果物の新しい版になります。")) return;
     panel.classList.add("open");
     const said = div("a", "ArtiTail に送っています…");
     add(turn(said));
+    // The button says it too: the panel may have been scrolled away from the top
+    const button = Object.assign($(".send"), { disabled: true, textContent: "送っています…" });
     try {
       const r = await post("send", {});
       const v = await r.json().catch(() => ({}));
@@ -161,5 +165,7 @@
     } catch (e) {
       said.textContent = `送れませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
     }
+    Object.assign(button, { disabled: false, textContent: "ArtiTail へ" });
+    log.scrollTop = 0;
   };
 })();
