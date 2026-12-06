@@ -1,0 +1,131 @@
+// The question layer serve.mjs adds to each page it serves: ? to pick a part of the page and ask about it, and a button
+// to send the page to ArtiTail. Kept in a shadow root, so the page's styles and this one's don't touch.
+(() => {
+  const token = document.currentScript?.dataset.token ?? "";
+  const post = (path, body) => fetch(`/__explain/${path}`, { method: "POST", headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify(body) });
+
+  const host = document.createElement("div");
+  host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; right: 0; bottom: 0;";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `
+<style>
+  :host { color-scheme: light dark; }
+  * { box-sizing: border-box; font: 14px/1.6 -apple-system, "Hiragino Sans", sans-serif; }
+  .bar { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; }
+  button { border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer; background: #1f2937; color: #f9fafb; box-shadow: 0 2px 8px #0005; }
+  button.on { background: #2563eb; }
+  .panel { position: fixed; right: 16px; bottom: 64px; width: min(440px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow: auto;
+    background: Canvas; color: CanvasText; border: 1px solid #8886; border-radius: 12px; padding: 14px; box-shadow: 0 8px 24px #0006; display: none; }
+  .panel.open { display: block; }
+  .what { opacity: .7; font-size: 12px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; border-radius: 8px; padding: 8px; border: 1px solid #8888; background: Field; color: FieldText; }
+  .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+  .a { white-space: pre-wrap; margin-top: 12px; }
+  .q { font-weight: 600; margin-top: 12px; }
+  .note { font-size: 12px; opacity: .7; }
+  a { color: #3b82f6; word-break: break-all; }
+</style>
+<div class="panel" part="panel">
+  <div class="what"></div>
+  <textarea placeholder="ここについて質問（⌘↩ で送る、esc で閉じる）"></textarea>
+  <div class="row"><button class="go">聞く</button></div>
+  <div class="log"></div>
+</div>
+<div class="bar"><button class="pick" title="押してから、聞きたい所をクリック">? 質問</button><button class="send" title="ArtiTail へ送る">ArtiTail へ</button></div>`;
+  document.body.append(host);
+  const $ = (s) => root.querySelector(s);
+  const panel = $(".panel");
+  const text = $("textarea");
+  const log = $(".log");
+
+  // A CSS path the agent can find again: an id where there is one, else tag:nth-of-type up to it or to body.
+  const pathOf = (el) => {
+    const parts = [];
+    for (let e = el; e && e !== document.body && e.nodeType === 1; e = e.parentElement) {
+      if (e.id) { parts.unshift(`#${CSS.escape(e.id)}`); break; }
+      const same = [...(e.parentElement?.children ?? [])].filter((c) => c.tagName === e.tagName);
+      parts.unshift(same.length > 1 ? `${e.tagName.toLowerCase()}:nth-of-type(${same.indexOf(e) + 1})` : e.tagName.toLowerCase());
+    }
+    return parts.join(" > ") || "body";
+  };
+
+  let picking = false;
+  let hovered = null;
+  let chosen = null; // { selector, text, html }
+  const outline = (el, on) => { if (el) el.style.outline = on ? "2px solid #2563eb" : el.dataset.explainOutline ?? ""; };
+  const setPicking = (on) => {
+    picking = on;
+    $(".pick").classList.toggle("on", on);
+    outline(hovered, false);
+    hovered = null;
+  };
+  $(".pick").onclick = () => setPicking(!picking);
+  addEventListener("mouseover", (e) => {
+    if (!picking || e.target === host) return;
+    outline(hovered, false);
+    hovered = e.target;
+    hovered.dataset.explainOutline ??= hovered.style.outline;
+    outline(hovered, true);
+  }, true);
+  addEventListener("click", (e) => {
+    if (!picking || e.composedPath().includes(host)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.target;
+    setPicking(false);
+    chosen = { selector: pathOf(el), text: (el.innerText ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 300), html: el.outerHTML.slice(0, 6000) };
+    post("here", { page: location.pathname, ...chosen });
+    $(".what").textContent = `選んだ所：${chosen.text || chosen.selector}`;
+    panel.classList.add("open");
+    text.focus();
+  }, true);
+
+  let asking = null;
+  const ask = async () => {
+    const q = text.value.trim();
+    if (!q || !chosen) return;
+    asking?.abort();
+    asking = new AbortController();
+    text.value = "";
+    const qd = Object.assign(document.createElement("div"), { className: "q", textContent: `Q: ${q}` });
+    const ad = Object.assign(document.createElement("div"), { className: "a", textContent: "…" });
+    log.prepend(qd, ad);
+    try {
+      const r = await fetch("/__explain/ask", { method: "POST", signal: asking.signal, headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify({ page: location.pathname, ...chosen, q }) });
+      if (!r.ok) throw new Error(`${r.status}`);
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      ad.textContent = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        ad.textContent += dec.decode(value, { stream: true });
+      }
+    } catch (e) {
+      if (e.name !== "AbortError") ad.textContent = `聞けませんでした（${e.message}）。サーバーが止まっていないか確かめてください。`;
+    }
+  };
+  $(".go").onclick = ask;
+  text.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(); }
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (picking) setPicking(false);
+    else panel.classList.remove("open");
+  });
+
+  $(".send").onclick = async () => {
+    panel.classList.add("open");
+    $(".what").textContent = "ArtiTail に送っています…";
+    try {
+      const r = await post("send", {});
+      const v = await r.json();
+      if (!r.ok) throw new Error(v.error ?? r.status);
+      const link = Object.assign(document.createElement("a"), { href: v.view, target: "_blank", rel: "noopener", textContent: v.view });
+      $(".what").replaceChildren(`ArtiTail に送りました（v${v.version}）：`, link);
+    } catch (e) {
+      $(".what").textContent = `送れませんでした：${e.message}`;
+    }
+  };
+})();
