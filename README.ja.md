@@ -14,6 +14,8 @@
 
 ページの「終える」を押すと、エージェントが問答を読んで、分かったことを元の作業に返します。
 
+![問答のパネルを開いた解説ページ](docs/screenshot.png)
+
 > スキルとページの操作は日本語です。[explain-video](https://github.com/mh-mobile/explain-video) の HTML 版です。
 
 ## できること

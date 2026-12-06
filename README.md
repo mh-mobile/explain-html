@@ -12,6 +12,8 @@ phone width and in dark mode, where it can see the page), and opens it in your b
 press 終える (finish) on the page, it reads your questions and answers and tells the original work
 what you learned.
 
+![An explainer page with the Q&A panel open](docs/screenshot.png)
+
 > The skill and the page controls are written in Japanese. It is the HTML sibling of
 > [explain-video](https://github.com/mh-mobile/explain-video).
 
