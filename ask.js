@@ -18,9 +18,11 @@
   .bar { position: fixed; right: 16px; bottom: 16px; display: flex; gap: 8px; }
   button { border: 0; border-radius: 999px; padding: 8px 14px; cursor: pointer; background: #1f2937; color: #f9fafb; box-shadow: 0 2px 8px #0005; }
   button.on { background: #2563eb; }
-  .panel { position: fixed; right: 16px; bottom: 64px; width: min(440px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow: auto;
+  .panel { position: fixed; right: 16px; bottom: 64px; width: min(440px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow: hidden;
     background: Canvas; color: CanvasText; border: 1px solid #8886; border-radius: 12px; padding: 14px; box-shadow: 0 8px 24px #0006; display: none; }
-  .panel.open { display: block; }
+  /* Only the log scrolls: the question box and 閉じる stay in sight */
+  .panel.open { display: flex; flex-direction: column; }
+  .log { overflow: auto; min-height: 0; flex: 1; margin: 8px -14px -14px; padding: 0 14px 14px; border-top: 1px solid #8884; }
   .what { opacity: .7; font-size: 12px; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   textarea { width: 100%; min-height: 64px; resize: vertical; border-radius: 8px; padding: 8px; border: 1px solid #8888; background: Field; color: FieldText; font-size: 16px; } /* iOS zooms in below 16px */
   button.close { background: none; color: inherit; border: 1px solid #8888; box-shadow: none; }
