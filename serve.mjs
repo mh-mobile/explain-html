@@ -183,6 +183,7 @@ function serve(dir, port) {
     // Not started (claude not found, say): close follows and says this
     child.on("error", (e) => (err = e.code === "ENOENT" ? `${e.path} が見つからない` : e.message));
     child.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
+    let ended = true; // what was written ends a line
     child.stdout.on("data", (d) => {
       buf += d;
       for (let i; (i = buf.indexOf("\n")) >= 0; ) {
@@ -193,8 +194,13 @@ function serve(dir, port) {
         if (v.type === "stream_event" && v.event?.delta?.type === "text_delta") {
           answer += v.event.delta.text;
           res.write(v.event.delta.text);
+          ended = v.event.delta.text.endsWith("\n");
         } else if (v.type === "assistant") {
-          for (const c of v.message?.content ?? []) if (c.type === "tool_use") res.write(`（${c.name} ${basename(c.input?.file_path ?? c.input?.pattern ?? "")}）\n`);
+          // A line of its own (ask.js shows these lines dimmed), not the end of the sentence before
+          for (const c of v.message?.content ?? []) if (c.type === "tool_use") {
+            res.write(`${ended ? "" : "\n"}（${c.name} ${basename(c.input?.file_path ?? c.input?.pattern ?? "")}）\n`);
+            ended = true;
+          }
         } else if (v.type === "result" && v.is_error) res.write(`\n失敗しました：${v.result ?? ""}`);
       }
     });

@@ -25,8 +25,11 @@
   textarea { width: 100%; min-height: 64px; resize: vertical; border-radius: 8px; padding: 8px; border: 1px solid #8888; background: Field; color: FieldText; font-size: 16px; } /* iOS zooms in below 16px */
   button.close { background: none; color: inherit; border: 1px solid #8888; box-shadow: none; }
   .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
-  .a { white-space: pre-wrap; margin-top: 12px; }
-  .q { font-weight: 600; margin-top: 12px; }
+  .turn { margin-top: 12px; padding: 10px 12px; border: 1px solid #8886; border-radius: 10px; }
+  .turn .where { font-size: 12px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q { font-weight: 600; margin-top: 4px; padding: 6px 10px; border-radius: 8px; background: #2563eb26; white-space: pre-wrap; }
+  .a { white-space: pre-wrap; margin-top: 8px; }
+  .tool { font-size: 12px; opacity: .55; }
   .note { font-size: 12px; opacity: .7; }
   a { color: #3b82f6; word-break: break-all; }
 </style>
@@ -95,6 +98,9 @@
     text.focus();
   }, true);
 
+  // A question and its answer (or a send) as one box, the newest on top.
+  const div = (className, textContent = "") => Object.assign(document.createElement("div"), { className, textContent });
+  const turn = (...parts) => { const t = div("turn"); t.append(...parts); return t; };
   let asking = null;
   const ask = async () => {
     const q = text.value.trim();
@@ -103,19 +109,20 @@
     asking?.abort();
     asking = new AbortController();
     text.value = "";
-    const qd = Object.assign(document.createElement("div"), { className: "q", textContent: `Q: ${q}` });
-    const ad = Object.assign(document.createElement("div"), { className: "a", textContent: "…" });
-    log.prepend(qd, ad);
+    const ad = div("a", "…");
+    log.prepend(turn(div("where", `選んだ所：${chosen.text || chosen.selector}`), div("q", q), ad));
     try {
       const r = await fetch("/__explain/ask", { method: "POST", signal: asking.signal, headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify({ page: location.pathname, ...chosen, q }) });
       if (!r.ok) throw failed(r);
       const reader = r.body.getReader();
       const dec = new TextDecoder();
-      ad.textContent = "";
+      let s = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
-        ad.textContent += dec.decode(value, { stream: true });
+        s += dec.decode(value, { stream: true });
+        // What the agent read, a line each （Read x）: dimmed, apart from the answer
+        ad.replaceChildren(...s.split("\n").flatMap((l, i) => [i ? "\n" : "", /^（\w+ .*）$/.test(l) ? Object.assign(document.createElement("span"), { className: "tool", textContent: l }) : l]));
       }
     } catch (e) {
       if (e.name !== "AbortError") ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
@@ -135,8 +142,8 @@
   // In the log, not in .what: one line there would cut the URL or the error short
   $(".send").onclick = async () => {
     panel.classList.add("open");
-    const said = Object.assign(document.createElement("div"), { className: "a", textContent: "ArtiTail に送っています…" });
-    log.prepend(said);
+    const said = div("a", "ArtiTail に送っています…");
+    log.prepend(turn(said));
     try {
       const r = await post("send", {});
       const v = await r.json().catch(() => ({}));
