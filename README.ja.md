@@ -52,7 +52,7 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-html ~/.claude/skills/explain-html
 
 消すときは、リンク、`~/explain-html`、`~/.explain-html/`（作ったページも入っています）、`~/.cache/explain-html/` を消します。
 
-Codex でも使えるはずです（試していません）。`~/.agents/skills` にリンクし、`$explain-html` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
+Codex でも使えるはずです（codex-cli 0.167 で、スキルを見つけて読めることは確かめました。最後まで通しては試していません）。`~/.agents/skills` にリンクし、`$explain-html` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
 
 ## ファイル
 

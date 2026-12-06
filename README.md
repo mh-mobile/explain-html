@@ -65,7 +65,7 @@ Then type `/explain-html` with a topic in a new Claude Code session.
 
 To uninstall, remove the link, `~/explain-html`, `~/.explain-html/` (your pages too) and `~/.cache/explain-html/`.
 
-Codex should work too (untested): link it into `~/.agents/skills` instead, and mention it as `$explain-html`. Codex asks before writing outside the workspace or using the network.
+Codex should work too (it finds and reads the skill with codex-cli 0.167; a whole run is untested): link it into `~/.agents/skills` instead, and mention it as `$explain-html`. Codex asks before writing outside the workspace or using the network.
 
 ## Files
 
