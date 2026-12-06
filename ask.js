@@ -60,14 +60,16 @@
   const done = $(".done");
 
   // A CSS path the agent can find again: an id where there is one, else tag:nth-of-type up to it or to body.
+  // Up to body, it starts at body: p:nth-of-type(1) alone would find the first p anywhere.
   const pathOf = (el) => {
     const parts = [];
-    for (let e = el; e && e !== document.body && e.nodeType === 1; e = e.parentElement) {
-      if (e.id) { parts.unshift(`#${CSS.escape(e.id)}`); break; }
+    let e = el;
+    for (; e && e !== document.body && e.nodeType === 1; e = e.parentElement) {
+      if (e.id) { parts.unshift(`#${CSS.escape(e.id)}`); return parts.join(" > "); }
       const same = [...(e.parentElement?.children ?? [])].filter((c) => c.tagName === e.tagName);
       parts.unshift(same.length > 1 ? `${e.tagName.toLowerCase()}:nth-of-type(${same.indexOf(e) + 1})` : e.tagName.toLowerCase());
     }
-    return parts.join(" > ") || "body";
+    return ["body", ...parts].join(" > ");
   };
 
   // Sets one inline style; what it returns puts it back as it was (no style attribute if there was none), so none of
@@ -176,12 +178,12 @@
     const t = asked(chosen.text || chosen.selector, q);
     t.append(ad);
     add(t);
+    let s = "";
     try {
       const r = await fetch("/__explain/ask", { method: "POST", signal: asking.signal, headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify({ page: location.pathname, ...chosen, q }) });
       if (!r.ok) throw failed(r);
       const reader = r.body.getReader();
       const dec = new TextDecoder();
-      let s = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -191,9 +193,11 @@
       // Kept only if the agent said something: not when it failed before a word (the server keeps nothing then), nor
       // when the server's last line says it wasn't kept
       const last = s.trimEnd().split("\n").at(-1);
-      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l)) && !/^(問答を残せない|（5 分で止めました）)/.test(last)) keptAt(t, r.headers.get("x-explain-at"));
+      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l)) && !/^問答を残せない|残していません）$/.test(last)) keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
-      if (e.name !== "AbortError") ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
+      // Asked again: this one was stopped, and the server kept nothing of it
+      if (e.name === "AbortError") answer(ad, `${s}\n（止めました。残していません）`);
+      else ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
     }
   };
   $(".go").onclick = ask;

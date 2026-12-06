@@ -39,19 +39,22 @@ export function safePath(root, urlPath) {
 
 // One line of claude's stream-json: what the reader sees, and the answer kept (st.answer). What the agent reads goes on a
 // line of its own, （Read x）, which ask.js shows dimmed; the answer kept has the line break, not the tool.
+// A line of another shape (null, a number for a path) is passed over: one odd line mustn't stop the server.
 export function relay(v, st) {
+  if (!v || typeof v !== "object") return "";
   if (v.type === "stream_event" && v.event?.delta?.type === "text_delta") {
-    const t = v.event.delta.text;
+    const t = String(v.event.delta.text ?? "");
     st.answer += t;
     st.ended = t.endsWith("\n");
     return t;
   }
-  if (v.type === "result" && v.is_error) return `\n失敗しました：${v.result ?? ""}`;
+  if (v.type === "result" && v.is_error) { st.failed = true; return `\n失敗しました：${v.result ?? ""}`; }
   if (v.type !== "assistant") return "";
   let out = "";
-  for (const c of v.message?.content ?? []) if (c.type === "tool_use") {
+  const content = v.message?.content;
+  for (const c of Array.isArray(content) ? content : []) if (c?.type === "tool_use") {
     if (!st.ended) { out += "\n"; st.answer += "\n"; }
-    out += `（${c.name} ${basename(c.input?.file_path ?? c.input?.pattern ?? "")}）\n`;
+    out += `（${c.name} ${basename(String(c.input?.file_path ?? c.input?.pattern ?? ""))}）\n`;
     st.ended = true;
   }
   return out;
@@ -115,7 +118,7 @@ export const add = (file, text) => appendFileSync(file, text, own(constants.O_AP
 // The question layer goes into every HTML page served (never into what is sent to ArtiTail).
 export const inject = (html, token) => {
   const tag = `<script src="/__explain/ask.js" data-token="${token}"></script>`;
-  const at = html.toLowerCase().lastIndexOf("</body>");
+  const at = [...html.matchAll(/<\/body>/gi)].at(-1)?.index ?? -1; // not in toLowerCase(): "İ" grows there, and the place moves
   return at < 0 ? html + tag : html.slice(0, at) + tag + html.slice(at);
 };
 
@@ -292,11 +295,20 @@ function serve(dir, port) {
     // Not started (claude not found, say): close follows and says this
     child.on("error", (e) => (err = e.code === "ENOENT" ? `${e.path} が見つからない` : e.message));
     child.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
-    const st = { answer: "", ended: true };
+    const st = { answer: "", ended: true, failed: false };
+    // A claude that doesn't end (a loop, a hang) would hold one of the two answers for good: killed, and KILLed if
+    // it stays. Counted off when it exits, not when its output closes (something it started may hold that open).
     asking += 1;
-    // A claude that doesn't end (a loop, a hang) would hold one of the two answers for good
+    let counted = true;
+    const ended = () => { if (counted) { counted = false; asking -= 1; } };
+    child.once("exit", ended);
+    child.once("error", ended); // never started: exit may not come
+    const kill = () => {
+      child.kill();
+      setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 5000).unref();
+    };
     let late = false;
-    const timer = setTimeout(() => { late = true; child.kill(); }, (Number(process.env.EXPLAIN_ANSWER_SECONDS) || 300) * 1000);
+    const timer = setTimeout(() => { late = true; kill(); }, (Number(process.env.EXPLAIN_ANSWER_SECONDS) || 300) * 1000);
     child.stdout.on("data", (d) => {
       buf += d;
       for (let i; (i = buf.indexOf("\n")) >= 0; ) {
@@ -308,15 +320,17 @@ function serve(dir, port) {
       }
     });
     // The reader closed the page or asked again: stop the agent. What it had said by then is not kept (killed).
-    res.on("close", () => { if (child.exitCode === null) child.kill(); });
+    res.on("close", () => { if (child.exitCode === null) kill(); });
     child.on("close", (code) => {
-      asking -= 1;
       clearTimeout(timer);
       const { answer } = st;
-      if (late) res.write("\n（5 分で止めました）"); // cut short: not kept
+      // Cut short or failed partway: not kept, and the page is told (its last line), so it offers no 消す
+      const keep = answer && !child.killed && !st.failed;
+      if (late) res.write("\n（時間切れで止めました。残していません）");
       else if (code && !answer) res.write(`\n失敗しました（${code}）：${err.trim()}`);
+      else if (answer && !keep) res.write("\n（残していません）");
       try {
-        if (answer && !child.killed) add(join(dir, "qa.jsonl"), JSON.stringify({ page: at.page, selector: at.selector, text: at.text, q: at.q, a: answer.trim(), at: when }) + "\n");
+        if (keep) add(join(dir, "qa.jsonl"), JSON.stringify({ page: at.page, selector: at.selector, text: at.text, q: at.q, a: answer.trim(), at: when }) + "\n");
       } catch (e) { res.write(`\n問答を残せない：${e.message}`); }
       res.end();
     });
@@ -417,8 +431,14 @@ function demo() {
   }
   assert.equal(inject("<html><body>x</body></html>", "T"), '<html><body>x<script src="/__explain/ask.js" data-token="T"></script></body></html>');
   assert.ok(inject("<p>x", "T").endsWith('data-token="T"></script>'));
-  artitailDemo();
-  console.log("ok");
+  assert.equal(inject("İİ<body>x</BODY>y", "T"), 'İİ<body>x<script src="/__explain/ask.js" data-token="T"></script></BODY>y');
+  // Odd lines from claude: passed over, never thrown (that would stop the server); a failure marks the answer
+  const odd = { answer: "", ended: true };
+  for (const v of [null, 3, { type: "assistant", message: { content: "x" } }, { type: "assistant", message: { content: [null, { type: "tool_use", name: "Read", input: { file_path: 123 } }] } }]) relay(v, odd);
+  assert.equal(odd.failed, undefined);
+  relay({ type: "result", is_error: true, result: "x" }, odd);
+  assert.equal(odd.failed, true);
+  return artitailDemo().then(() => console.log("ok"));
 }
 
 // One line, not a stack trace

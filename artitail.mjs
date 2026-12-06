@@ -4,8 +4,8 @@
 // Where to: ARTITAIL_URL, else diagwalk's ~/.diagwalk/artitail-url. As in diagwalk (where_to), an ARTITAIL_URL set but
 // empty means no URL: the file is read only when it isn't set.
 import { spawn } from "node:child_process";
-import { closeSync, constants, lstatSync, openSync, readFileSync, writeSync } from "node:fs";
-import { homedir } from "node:os";
+import { closeSync, constants, lstatSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
 // http(s), a host and maybe a path: a query, #fragment or user:pass@ would go into every URL made from it.
@@ -55,13 +55,13 @@ export async function send({ memoFile, files, title, defaultTitle, project, desc
   if (!url) throw new Error(process.env.ARTITAIL_URL?.trim() === "" ? "ARTITAIL_URL が空になっている（空は URL なし。~/.diagwalk/artitail-url を使うなら、ARTITAIL_URL を消す）" : "ArtiTail の URL がない（または http(s)://ホスト/パス の形でない）。ARTITAIL_URL に入れるか、~/.diagwalk/artitail-url に書く");
   // The memo is read and written as itself: a link there (in a folder from someone else) could point at any file.
   const kind = lstatSync(memoFile, { throwIfNoEntry: false });
-  if (kind && !kind.isFile()) throw new Error(`${memoFile} がふつうのファイルでない（リンクなど）`);
+  if (kind && !kind.isFile()) throw new Error(`${plain(memoFile)} がふつうのファイルでない（リンクなど）`);
   let memo = {};
-  try { if (kind) memo = Object(JSON.parse(readFileSync(memoFile, "utf8"))); } catch (e) { throw new Error(`${memoFile} が読めない：${e.message}`); }
+  try { if (kind) memo = Object(JSON.parse(readFileSync(memoFile, "utf8"))); } catch (e) { throw new Error(`${plain(memoFile)} が読めない：${plain(e.message)}`); } // the parse error quotes the file
   const meta = { title: title || memo.title || defaultTitle, project: project ?? memo.project ?? "", description, tags };
   // curl's -F ends a path at ; and takes , and " as its own
   const odd = files.find(([path, name]) => /[;,"]/.test(path + name));
-  if (odd) throw new Error(`送れない名前のファイル：${odd[0]}`);
+  if (odd) throw new Error(`送れない名前のファイル：${plain(odd[0])}`);
   const post = (id) =>
     new Promise((ok, fail) => {
       const p = spawn("curl", curlArgs(url, { ...meta, id }, files), { stdio: ["ignore", "pipe", "pipe"] });
@@ -90,7 +90,7 @@ export async function send({ memoFile, files, title, defaultTitle, project, desc
 }
 
 // Run by serve.mjs's and steps.mjs's --self-test.
-export function demo() {
+export async function demo() {
   const bad = (f, x, what) => { try { f(x); } catch { return; } throw new Error(`${what} took ${x}`); };
   if (checkUrl("https://h.example:8080/a/") !== "https://h.example:8080/a" || checkUrl("http://h") !== "http://h") throw new Error("checkUrl: good");
   for (const u of ["http://h/?x=1", "http://h/?", "http://h/#a", "http://h#", "http://u:p@h", "http://u@h/", "http://h/a b", "file:///etc", "javascript:alert(1)", "h.example"]) if (checkUrl(u) !== null) throw new Error(`checkUrl took ${u}`);
@@ -112,6 +112,16 @@ export function demo() {
       process.env.ARTITAIL_URL = v;
       if (artitailUrl() !== want) throw new Error(`artitailUrl ${JSON.stringify(v)}: ${artitailUrl()}`);
     }
+    // What the folder holds comes back in errors without control characters; both fail before curl runs.
+    process.env.ARTITAIL_URL = "http://h.example";
+    const dir = mkdtempSync(join(tmpdir(), "artitail-test-"));
+    try {
+      writeFileSync(join(dir, "m.json"), "\x1b]0;x\x07{");
+      for (const [memoFile, files] of [[join(dir, "m.json"), []], [join(dir, "none.json"), [["/a\x1b]0;x\x07;b", "b"]]]]) {
+        const e = await send({ memoFile, files, description: "", tags: "" }).then(() => null, (e) => e);
+        if (!e || /[\x00-\x1f]/.test(e.message)) throw new Error(`send printed ${JSON.stringify(e?.message)}`);
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   } finally {
     for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   }
