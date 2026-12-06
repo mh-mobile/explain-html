@@ -37,6 +37,29 @@ export function safePath(root, urlPath) {
   return rel[0] === "repos" || rel.some((s) => s.startsWith(".")) ? null : file;
 }
 
+// One line of claude's stream-json: what the reader sees, and the answer kept (st.answer). What the agent reads goes on a
+// line of its own, （Read x）, which ask.js shows dimmed; the answer kept has the line break, not the tool.
+export function relay(v, st) {
+  if (v.type === "stream_event" && v.event?.delta?.type === "text_delta") {
+    const t = v.event.delta.text;
+    st.answer += t;
+    st.ended = t.endsWith("\n");
+    return t;
+  }
+  if (v.type === "result" && v.is_error) return `\n失敗しました：${v.result ?? ""}`;
+  if (v.type !== "assistant") return "";
+  let out = "";
+  for (const c of v.message?.content ?? []) if (c.type === "tool_use") {
+    if (!st.ended) { out += "\n"; st.answer += "\n"; }
+    out += `（${c.name} ${basename(c.input?.file_path ?? c.input?.pattern ?? "")}）\n`;
+    st.ended = true;
+  }
+  return out;
+}
+
+// A page's questions so far, for its panel after a reload.
+export const qaOf = (dir, page) => readQa(dir).filter((e) => e.page === page).map(({ selector, text, q, a, at }) => ({ selector, text, q, a, at }));
+
 // A folder's URL (ending in /) means its index.html.
 const indexed = (p) => p.replace(/\/$/, "/index.html");
 
@@ -113,7 +136,6 @@ function serve(dir, port) {
   const token = randomBytes(16).toString("hex");
   const state = join(homedir(), ".cache", "explain-html", basename(dir));
   mkdirSync(state, { recursive: true });
-  rmSync(join(dir, "return.md"), { force: true }); // an earlier reading's: not this one's to read
   // As text, so a character split between chunks stays whole. Past 1 MB: null. Object(): a JSON null reads as {}.
   const body = (req) => new Promise((ok) => {
     let b = "";
@@ -123,6 +145,7 @@ function serve(dir, port) {
   });
   const where = (w) => writeFileSync(join(state, "state.json"), JSON.stringify({ folder: dir, ...w, at: new Date().toISOString() }, null, 2));
   let sending = false;
+  let asking = 0; // answers being written now
 
   const handle = async (req, res) => {
     if (!okHost(req.headers.host, server.address().port)) { res.writeHead(403); return res.end("forbidden"); }
@@ -140,10 +163,12 @@ function serve(dir, port) {
       // This page's questions so far, for the panel after a reload
       if (path === "/__explain/qa") {
         res.writeHead(200, { "content-type": TYPES[".json"], "cache-control": "no-store" });
-        return res.end(JSON.stringify(readQa(dir).filter((e) => e.page === at.page).map(({ selector, text, q, a, at }) => ({ selector, text, q, a, at }))));
+        return res.end(JSON.stringify(qaOf(dir, at.page)));
       }
-      // Done reading: the reader's words for the conversation, then the server stops (its end tells the agent).
+      // Done reading: the reader's words for the conversation, then the server stops (the agent looks for
+      // return.md when it does). Not halfway through a send or an answer: stopping would cut them off.
       if (path === "/__explain/finish") {
+        if (sending || asking) { res.writeHead(409, { "content-type": TYPES[".json"] }); return res.end(JSON.stringify({ error: `${sending ? "ArtiTail に送っている" : "答えている"}途中です。終わってから押してください` })); }
         const text = String(b.text ?? "").trim().slice(0, 20000);
         writeFileSync(join(dir, "return.md"), text ? `${text}\n` : "（元の作業に伝えることはありません）\n");
         res.writeHead(204);
@@ -206,7 +231,6 @@ function serve(dir, port) {
     ], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", () => {}); // gone before it read the question: its close says why
     child.stdin.end(prompt);
-    let answer = "";
     let buf = "";
     let err = "";
     child.stdout.setEncoding("utf8");
@@ -214,7 +238,8 @@ function serve(dir, port) {
     // Not started (claude not found, say): close follows and says this
     child.on("error", (e) => (err = e.code === "ENOENT" ? `${e.path} が見つからない` : e.message));
     child.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
-    let ended = true; // what was written ends a line
+    const st = { answer: "", ended: true };
+    asking += 1;
     child.stdout.on("data", (d) => {
       buf += d;
       for (let i; (i = buf.indexOf("\n")) >= 0; ) {
@@ -222,22 +247,14 @@ function serve(dir, port) {
         buf = buf.slice(i + 1);
         let v;
         try { v = JSON.parse(line); } catch { continue; }
-        if (v.type === "stream_event" && v.event?.delta?.type === "text_delta") {
-          answer += v.event.delta.text;
-          res.write(v.event.delta.text);
-          ended = v.event.delta.text.endsWith("\n");
-        } else if (v.type === "assistant") {
-          // A line of its own (ask.js shows these lines dimmed), not the end of the sentence before
-          for (const c of v.message?.content ?? []) if (c.type === "tool_use") {
-            res.write(`${ended ? "" : "\n"}（${c.name} ${basename(c.input?.file_path ?? c.input?.pattern ?? "")}）\n`);
-            ended = true;
-          }
-        } else if (v.type === "result" && v.is_error) res.write(`\n失敗しました：${v.result ?? ""}`);
+        res.write(relay(v, st));
       }
     });
     // The reader closed the page or asked again: stop the agent. What it had said by then is not kept (killed).
     res.on("close", () => { if (child.exitCode === null) child.kill(); });
     child.on("close", (code) => {
+      asking -= 1;
+      const { answer } = st;
       if (code && !answer) res.write(`\n失敗しました（${code}）：${err.trim()}`);
       try {
         if (answer && !child.killed) appendFileSync(join(dir, "qa.jsonl"), JSON.stringify({ page: at.page, selector: at.selector, text: at.text, q: at.q, a: answer.trim(), at: when }) + "\n");
@@ -271,6 +288,15 @@ function demo() {
     forget(d, "1");
     forget(d, "");
     assert.equal(readFileSync(join(d, "qa.jsonl"), "utf8"), '{"q":"c\n{"q":"d","at":"2"}\n', "forget takes that line only");
+    // The answers of one page only, kept fields only
+    writeFileSync(join(d, "qa.jsonl"), '{"page":"/index.html","q":"a","a":"b","at":"1","html":"<p>"}\n{"page":"/a.html","q":"c","a":"d","at":"2"}\n');
+    assert.deepEqual(qaOf(d, "/index.html"), [{ selector: undefined, text: undefined, q: "a", a: "b", at: "1" }]);
+    // A tool's line on its own line, on the screen and in the answer kept (without the tool)
+    const st = { answer: "", ended: true };
+    const say = (text) => ({ type: "stream_event", event: { delta: { type: "text_delta", text } } });
+    const shown = [say("見ます。"), { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: "/x/a.rs" } }] } }, say("答えです。")].map((v) => relay(v, st)).join("");
+    assert.equal(shown, "見ます。\n（Read a.rs）\n答えです。");
+    assert.equal(st.answer, "見ます。\n答えです。");
     // As diagwalk: ARTITAIL_URL set, even empty, is the URL; the file only when it isn't set
     writeFileSync(join(d, ".diagwalk", "artitail-url"), "http://file.example/\n");
     process.env.HOME = d;

@@ -114,7 +114,8 @@
   // A question and its answer (or a send) as one box, the newest on top.
   const div = (className, textContent = "") => Object.assign(document.createElement("div"), { className, textContent });
   const turn = (...parts) => { const t = div("turn"); t.append(...parts); return t; };
-  const count = () => Object.assign($(".talk"), { hidden: !log.children.length, textContent: `問答（${log.children.length}）` });
+  // The questions kept (sends aren't questions); the button stays while the log has anything to show
+  const count = () => Object.assign($(".talk"), { hidden: !log.children.length, textContent: `問答（${log.querySelectorAll(".turn[data-at]").length}）` });
   const add = (t) => {
     log.prepend(t);
     log.scrollTop = 0; // the new one is on top: show it
@@ -133,9 +134,13 @@
       count();
     };
     t.querySelector(".head").append(b);
+    count();
   };
   // What the agent read, a line each （Read x）: dimmed, apart from the answer
-  const answer = (ad, s) => ad.replaceChildren(...s.split("\n").flatMap((l, i) => [i ? "\n" : "", /^（\w+ .*）$/.test(l) ? Object.assign(document.createElement("span"), { className: "tool", textContent: l }) : l]));
+  // What the agent read, a line each （Read x）: dimmed, apart from the answer. Only its tools: a line of the answer
+  // may well be in brackets too.
+  const TOOL = /^（(Read|Grep|Glob) .*）$/;
+  const answer = (ad, s) => ad.replaceChildren(...s.split("\n").flatMap((l, i) => [i ? "\n" : "", TOOL.test(l) ? Object.assign(document.createElement("span"), { className: "tool", textContent: l }) : l]));
   const asked = (where, q) => {
     const head = div("head");
     head.append(div("where", `選んだ所：${where}`));
@@ -153,7 +158,9 @@
     }
     const last = qa.at(-1);
     if (last && !chosen) {
-      chosen = { selector: last.selector, text: last.text, html: "" };
+      let html = "";
+      try { html = document.querySelector(last.selector)?.outerHTML.slice(0, 6000) ?? ""; } catch {}
+      chosen = { selector: last.selector, text: last.text, html };
       $(".what").textContent = `選んだ所：${last.text || last.selector}`;
     }
   }).catch(() => {});
@@ -181,7 +188,8 @@
         s += dec.decode(value, { stream: true });
         answer(ad, s);
       }
-      keptAt(t, r.headers.get("x-explain-at"));
+      // Kept only if the agent said something: not when it failed before a word (the server keeps nothing then)
+      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
       if (e.name !== "AbortError") ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
     }
@@ -202,6 +210,7 @@
   // In the log, not in .what: one line there would cut the URL or the error short
   $(".send").onclick = async () => {
     if (!confirm("このページと、ここでの問答を ArtiTail に送りますか？\n前に送っていれば、同じ成果物の新しい版になります。")) return;
+    done.classList.remove("open");
     panel.classList.add("open");
     const said = div("a", "ArtiTail に送っています…");
     add(turn(said));
@@ -227,7 +236,8 @@
     const said = done.querySelector(".what");
     try {
       const r = await post("finish", { text: $(".back").value });
-      if (!r.ok) throw failed(r);
+      const v = r.ok ? {} : await r.json().catch(() => ({}));
+      if (!r.ok) throw v.error ? new Error(v.error) : failed(r);
       // Only the message is left: nothing here works any more
       done.replaceChildren(div("a", "閉じました。元の会話に戻ってください（エージェントがまとめに入ります）。\nこのタブは閉じてかまいません。"));
       root.querySelectorAll("button").forEach((b) => (b.disabled = true));
