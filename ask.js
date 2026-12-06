@@ -39,7 +39,7 @@
   <div class="row"><button class="close">閉じる</button><button class="go">聞く</button></div>
   <div class="log" aria-live="polite"></div>
 </div>
-<div class="bar"><button class="pick" aria-pressed="false" title="押してから、聞きたい所をクリック">? 質問</button><button class="send" title="ArtiTail へ送る">ArtiTail へ</button></div>`;
+<div class="bar"><button class="pick" aria-pressed="false" title="押してから、聞きたい所をクリック">? 質問</button><button class="talk" title="これまでの問答を開く・閉じる" hidden></button><button class="send" title="ArtiTail へ送る">ArtiTail へ</button></div>`;
   // On <html>: a transformed body would move fixed things, and a page may rewrite body.innerHTML
   document.documentElement.append(host);
   const $ = (s) => root.querySelector(s);
@@ -101,6 +101,10 @@
   // A question and its answer (or a send) as one box, the newest on top.
   const div = (className, textContent = "") => Object.assign(document.createElement("div"), { className, textContent });
   const turn = (...parts) => { const t = div("turn"); t.append(...parts); return t; };
+  const add = (t) => {
+    log.prepend(t);
+    Object.assign($(".talk"), { hidden: false, textContent: `問答（${log.children.length}）` });
+  };
   let asking = null;
   const ask = async () => {
     const q = text.value.trim();
@@ -110,7 +114,7 @@
     asking = new AbortController();
     text.value = "";
     const ad = div("a", "…");
-    log.prepend(turn(div("where", `選んだ所：${chosen.text || chosen.selector}`), div("q", q), ad));
+    add(turn(div("where", `選んだ所：${chosen.text || chosen.selector}`), div("q", q), ad));
     try {
       const r = await fetch("/__explain/ask", { method: "POST", signal: asking.signal, headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify({ page: location.pathname, ...chosen, q }) });
       if (!r.ok) throw failed(r);
@@ -130,6 +134,8 @@
   };
   $(".go").onclick = ask;
   $(".close").onclick = () => panel.classList.remove("open");
+  // Back to the panel without picking again: it asks about what was picked last.
+  $(".talk").onclick = () => panel.classList.toggle("open");
   text.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask(); }
   });
@@ -143,7 +149,7 @@
   $(".send").onclick = async () => {
     panel.classList.add("open");
     const said = div("a", "ArtiTail に送っています…");
-    log.prepend(turn(said));
+    add(turn(said));
     try {
       const r = await post("send", {});
       const v = await r.json().catch(() => ({}));
