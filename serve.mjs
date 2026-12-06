@@ -13,7 +13,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { artitailUrl, send } from "./artitail.mjs";
+import { artitailUrl, demo as artitailDemo, send } from "./artitail.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -310,6 +310,7 @@ function demo() {
   }
   assert.equal(inject("<html><body>x</body></html>", "T"), '<html><body>x<script src="/__explain/ask.js" data-token="T"></script></body></html>');
   assert.ok(inject("<p>x", "T").endsWith('data-token="T"></script>'));
+  artitailDemo();
   console.log("ok");
 }
 

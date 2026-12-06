@@ -1,44 +1,53 @@
 // Sends files to ArtiTail (the owner's artifact viewer, on their tailnet) as one artifact, as a new version of what was
-// sent before. Copied from explain-video's steps.mjs (the same sender, other files): when a third explain-* tool comes,
-// this file moves into a module they share.
-// Sent with curl as diagwalk's P does. Where to: ARTITAIL_URL, else diagwalk's ~/.diagwalk/artitail-url.
-// As in diagwalk (where_to), an ARTITAIL_URL set but empty means no URL: the file is read only when it isn't set.
+// sent before. The same file is in explain-video and explain-html: change both (skills are installed by cloning one
+// repo, so there is no package to share it from). Sent with curl as diagwalk's P does.
+// Where to: ARTITAIL_URL, else diagwalk's ~/.diagwalk/artitail-url. As in diagwalk (where_to), an ARTITAIL_URL set but
+// empty means no URL: the file is read only when it isn't set.
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+// http(s), a host and maybe a path: a query, #fragment or user:pass@ would go into every URL made from it.
+export const checkUrl = (u) => {
+  let x;
+  try { x = new URL(u); } catch { return null; }
+  if (!/^https?:$/.test(x.protocol) || x.search || x.hash || x.username || x.password || /[?#\s]/.test(u)) return null;
+  return `${x.origin}${x.pathname}`.replace(/\/+$/, "");
+};
+
 export const artitailUrl = () => {
   let u = process.env.ARTITAIL_URL;
   if (u === undefined) try { u = readFileSync(join(homedir(), ".diagwalk", "artitail-url"), "utf8").split("\n")[0]; } catch {}
-  u = u?.trim().replace(/\/+$/, "");
-  return u && /^https?:\/\/\S+$/.test(u) ? u : null;
+  return u?.trim() ? checkUrl(u.trim()) : null;
 };
 
-// -q first: no ~/.curlrc. No proxy: the files go only to ArtiTail. Text with --form-string: -F reads a file for a value
-// starting with @ or <. files: [path, name in the artifact].
+// -q first: no ~/.curlrc. -g: [ ] and { } in the URL are not ranges to post to several times. No proxy: the files go
+// only to ArtiTail. Text with --form-string: -F reads a file for a value starting with @ or <. files: [path, name in
+// the artifact]; the first is what the viewer opens.
 export const curlArgs = (url, { title, project, id, description, tags }, files) => [
-  "-q", "-sS", "--noproxy", "*", "--proto", "=http,https", "--connect-timeout", "5", "--max-time", "600", "-w", "\n%{http_code}",
+  "-q", "-g", "-sS", "--noproxy", "*", "--proto", "=http,https", "--connect-timeout", "5", "--max-time", "600", "-w", "\n%{http_code}",
   "--form-string", `title=${title}`, "--form-string", `description=${description}`, "--form-string", `tags=${tags}`,
   "--form-string", `project=${project}`, ...(id ? ["--form-string", `id=${id}`] : []),
   ...files.flatMap(([path, name]) => ["-F", `file=@${path};filename=${name}`]),
   `${url}/api/artifacts`,
 ];
 
-// What ArtiTail stored: its id (12 lowercase hex digits), version and viewer URL.
+// What ArtiTail stored: its id (12 lowercase hex digits), version and viewer URL (http(s) only: it becomes a link and
+// is printed in a terminal).
 export function artitailReply(code, body) {
   if (code < 200 || code >= 300) throw new Error(`ArtiTail が受け付けない（${code}）：${body.trim().slice(0, 200)}`);
   let v = null;
   try { v = JSON.parse(body); } catch {}
   const [id, version, view] = [v?.artifact?.id, v?.artifact?.version, v?.view_url];
-  if (!/^[0-9a-f]{12}$/.test(id ?? "") || !Number.isInteger(version) || typeof view !== "string") throw new Error("ArtiTail の答えが読めない");
+  if (!/^[0-9a-f]{12}$/.test(id ?? "") || !Number.isInteger(version) || !/^https?:\/\/[^\s\x00-\x1f\x7f-\x9f]+$/.test(view ?? "")) throw new Error("ArtiTail の答えが読めない");
   return { id, version, view };
 }
 
 // memoFile keeps the id, project and title: the next send is a new version of the same artifact.
 export async function send({ memoFile, files, title, defaultTitle, project, description, tags }) {
   const url = artitailUrl();
-  if (!url) throw new Error("ArtiTail の URL がない。ARTITAIL_URL に入れるか、~/.diagwalk/artitail-url に書く");
+  if (!url) throw new Error("ArtiTail の URL がない（または http(s)://ホスト/パス の形でない）。ARTITAIL_URL に入れるか、~/.diagwalk/artitail-url に書く");
   let memo = {};
   try { if (existsSync(memoFile)) memo = Object(JSON.parse(readFileSync(memoFile, "utf8"))); } catch (e) { throw new Error(`${memoFile} が読めない：${e.message}`); }
   const meta = { title: title || memo.title || defaultTitle, project: project ?? memo.project ?? "", description, tags };
@@ -69,4 +78,29 @@ export async function send({ memoFile, files, title, defaultTitle, project, desc
   const r = artitailReply(code, body);
   writeFileSync(memoFile, JSON.stringify({ id: r.id, title: meta.title, project: meta.project, view: r.view }, null, 2) + "\n");
   return r;
+}
+
+// Run by serve.mjs's and steps.mjs's --self-test.
+export function demo() {
+  const bad = (f, x, what) => { try { f(x); } catch { return; } throw new Error(`${what} took ${x}`); };
+  if (checkUrl("https://h.example:8080/a/") !== "https://h.example:8080/a" || checkUrl("http://h") !== "http://h") throw new Error("checkUrl: good");
+  for (const u of ["http://h/?x=1", "http://h/?", "http://h/#a", "http://h#", "http://u:p@h", "http://u@h/", "http://h/a b", "file:///etc", "javascript:alert(1)", "h.example"]) if (checkUrl(u) !== null) throw new Error(`checkUrl took ${u}`);
+  const a = curlArgs("https://a.example", { title: "T", project: "p", id: "0123456789ab", description: "d", tags: "t" }, [["/v/x.mp4", "x.mp4"], ["/v/x.src/A.tsx", "src/A.tsx"]]);
+  if (a[0] !== "-q" || !a.includes("-g") || a.at(-1) !== "https://a.example/api/artifacts" || !a.includes("id=0123456789ab") || a.indexOf("file=@/v/x.mp4;filename=x.mp4") > a.indexOf("file=@/v/x.src/A.tsx;filename=src/A.tsx")) throw new Error(`curlArgs: ${a}`);
+  if (curlArgs("u", { title: "T", project: "" }, []).some((x) => x.startsWith("id="))) throw new Error("curlArgs: id");
+  const r = artitailReply(201, '{"artifact":{"id":"0123456789ab","version":2},"view_url":"https://a/v"}');
+  if (r.id !== "0123456789ab" || r.version !== 2 || r.view !== "https://a/v") throw new Error(`artitailReply: ${JSON.stringify(r)}`);
+  for (const body of ['{"artifact":{"id":"0123456789ab","version":2},"view_url":"javascript:alert(1)"}', '{"artifact":{"id":"0123456789ab","version":2},"view_url":"https://a/\\u001b]0;x"}', '{"artifact":{"id":"x","version":2},"view_url":"https://a/v"}', "nope"])
+    bad((b) => artitailReply(201, b), body, "artitailReply");
+  bad((b) => artitailReply(500, b), "{}", "artitailReply 500");
+  const env = { HOME: process.env.HOME, ARTITAIL_URL: process.env.ARTITAIL_URL };
+  try {
+    process.env.HOME = "/nonexistent-explain-test";
+    for (const [v, want] of [["http://h.example/", "http://h.example"], ["", null], ["  ", null], ["http://u:p@h", null]]) {
+      process.env.ARTITAIL_URL = v;
+      if (artitailUrl() !== want) throw new Error(`artitailUrl ${JSON.stringify(v)}: ${artitailUrl()}`);
+    }
+  } finally {
+    for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 }
