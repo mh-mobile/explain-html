@@ -47,7 +47,7 @@ export function artitailReply(code, body) {
 // memoFile keeps the id, project and title: the next send is a new version of the same artifact.
 export async function send({ memoFile, files, title, defaultTitle, project, description, tags }) {
   const url = artitailUrl();
-  if (!url) throw new Error("ArtiTail の URL がない（または http(s)://ホスト/パス の形でない）。ARTITAIL_URL に入れるか、~/.diagwalk/artitail-url に書く");
+  if (!url) throw new Error(process.env.ARTITAIL_URL?.trim() === "" ? "ARTITAIL_URL が空になっている（空は URL なし。~/.diagwalk/artitail-url を使うなら、ARTITAIL_URL を消す）" : "ArtiTail の URL がない（または http(s)://ホスト/パス の形でない）。ARTITAIL_URL に入れるか、~/.diagwalk/artitail-url に書く");
   let memo = {};
   try { if (existsSync(memoFile)) memo = Object(JSON.parse(readFileSync(memoFile, "utf8"))); } catch (e) { throw new Error(`${memoFile} が読めない：${e.message}`); }
   const meta = { title: title || memo.title || defaultTitle, project: project ?? memo.project ?? "", description, tags };

@@ -48,7 +48,7 @@ page has, and requests with another `Host` are refused.
 - macOS. Linux is untested (use `xdg-open` where it says `open`).
 - [Claude Code](https://claude.com/claude-code), tested with 2.1 (`claude` answers the questions; it uses your Claude usage).
 - Node.js 18+ (tested with 22).
-- For ArtiTail: its URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url` (shared with diagwalk), and curl.
+- For ArtiTail: its URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url` (shared with diagwalk; an empty `ARTITAIL_URL` means none), and curl.
 
 ## Install
 

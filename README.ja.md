@@ -39,7 +39,7 @@
 - macOS。Linux は試していません（`open` の代わりに `xdg-open` を使います）。
 - [Claude Code](https://claude.com/claude-code)（2.1 で試しました。質問には `claude` が答えます。Claude の利用枠を使います）
 - Node.js 18 以上（22 で試しました）
-- ArtiTail に送るには、その URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`。diagwalk と同じ）と curl
+- ArtiTail に送るには、その URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`。diagwalk と同じ。空の `ARTITAIL_URL` は URL なし）と curl
 
 ## 入れ方
 

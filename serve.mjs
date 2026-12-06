@@ -58,6 +58,14 @@ export function relay(v, st) {
 }
 
 // A page's questions so far, for its panel after a reload.
+// A return.md left from before (the agent didn't get to it) would read as this run's 終える: kept as -unread-<time>.
+export const putAside = (file) => {
+  if (!existsSync(file)) return null;
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  const to = file.replace(/\.md$/, `-unread-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.md`);
+  renameSync(file, to);
+  return to;
+};
 export const qaOf = (dir, page) => readQa(dir).filter((e) => e.page === page).map(({ selector, text, q, a, at }) => ({ selector, text, q, a, at }));
 
 // A folder's URL (ending in /) means its index.html.
@@ -134,6 +142,8 @@ function serve(dir, port) {
   // Asking runs claude, sending goes out: only the layer this server put in its pages may ask for them.
   // Another site can't add the header without asking first (CORS), and this server never says yes.
   const token = randomBytes(16).toString("hex");
+  const aside = putAside(join(dir, "return.md"));
+  if (aside) console.error(`前の return.md を ${aside} に移した`);
   const state = join(homedir(), ".cache", "explain-html", basename(dir));
   mkdirSync(state, { recursive: true });
   chmodSync(state, 0o700); // what was selected on the page: the reader's only
@@ -300,6 +310,10 @@ function demo() {
     const shown = [say("見ます。"), { type: "assistant", message: { content: [{ type: "tool_use", name: "Read", input: { file_path: "/x/a.rs" } }] } }, say("答えです。")].map((v) => relay(v, st)).join("");
     assert.equal(shown, "見ます。\n（Read a.rs）\n答えです。");
     assert.equal(st.answer, "見ます。\n答えです。");
+    writeFileSync(join(d, "return.md"), "left");
+    const aside = putAside(join(d, "return.md"));
+    assert.match(aside, /return-unread-\d{4}-\d\d-\d\d-\d{6}\.md$/);
+    assert.ok(!existsSync(join(d, "return.md")) && readFileSync(aside, "utf8") === "left" && putAside(join(d, "return.md")) === null);
     // As diagwalk: ARTITAIL_URL set, even empty, is the URL; the file only when it isn't set
     writeFileSync(join(d, ".diagwalk", "artitail-url"), "http://file.example/\n");
     process.env.HOME = d;
