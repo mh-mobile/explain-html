@@ -22,7 +22,7 @@
 
 - **好きな所を質問する。** 「? 質問」を押し、ページの聞きたい所をクリックして、質問を書きます。答えるのは `claude -p` です。選んだ所、ページ、題材の記録を読んで答えます。答えは書かれるそばから表示され、その場所に結び付いて残ります。
 - **あとで開き直す。** 「問答」で、これまでの問答を一覧できます。問答は `qa.jsonl` に残り、ページを開き直しても出ます。「消す」で 1 件ずつ消せます。
-- **ArtiTail に送る。** 「ArtiTail へ」を押すと、ページ、記録、問答を [ArtiTail](https://github.com/mh-mobile/artitail) に送ります。2 回目からは同じ成果物の新しい版になります。
+- **ArtiTail に送る（任意）。** [ArtiTail](https://github.com/mh-mobile/artitail) は、自分の Tailscale のネットワークに立てる成果物のビューアーです。URL を設定してあれば、「ArtiTail へ」で、ページ、記録、問答を送ります。2 回目からは同じ成果物の新しい版になります。
 - **ページから終える。** 「終える」を押し、元の作業に伝えることを書くと、ページのサーバーが止まります。エージェントはそこから続けます。
 
 作ったものは、手元の `~/.explain-html/<日付>-<題材>/` に残ります。要らなくなったら、フォルダーごと消してください。
@@ -36,10 +36,10 @@
 
 ## 要るもの
 
-- macOS（Linux でも動くかもしれませんが、試していません）
-- [Claude Code](https://claude.com/claude-code)（質問には `claude` が答えます。Claude の利用枠を使います）
-- Node.js 18 以上
-- ArtiTail に送るには、ArtiTail の URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`）と curl
+- macOS。Linux は試していません（`open` の代わりに `xdg-open` を使います）。
+- [Claude Code](https://claude.com/claude-code)（2.1 で試しました。質問には `claude` が答えます。Claude の利用枠を使います）
+- Node.js 18 以上（22 で試しました）
+- ArtiTail に送るには、その URL（`ARTITAIL_URL` か `~/.diagwalk/artitail-url`。diagwalk と同じ）と curl
 
 ## 入れ方
 
@@ -50,6 +50,8 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-html ~/.claude/skills/explain-html
 
 新しい Claude Code のセッションで、`/explain-html` に続けて題材を打ちます。
 
+消すときは、リンク、`~/explain-html`、`~/.explain-html/`（作ったページも入っています）、`~/.cache/explain-html/` を消します。
+
 Codex でも使えるはずです（試していません）。`~/.agents/skills` にリンクし、`$explain-html` で呼びます。作業の場所の外への書き込みやネットへの接続では、Codex が許可を求めます。
 
 ## ファイル
@@ -57,7 +59,7 @@ Codex でも使えるはずです（試していません）。`~/.agents/skills
 - `SKILL.md`：エージェントが従う手順
 - `serve.mjs`：題材のフォルダーを配信し、質問に答える。`node serve.mjs --self-test` で自己テストを流せます。
 - `ask.js`：サーバーがページに差し込む、質問のパネル
-- `artitail.mjs`：ファイルをまとめて 1 つの成果物として ArtiTail に送る
+- `artitail.mjs`：ファイルをまとめて 1 つの成果物として ArtiTail に送る（explain-video と同じファイル）
 
 ## 謝辞
 

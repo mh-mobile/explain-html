@@ -24,8 +24,9 @@ what you learned.
   stay attached to the place.
 - **Come back to it.** 問答 lists your questions and answers. They are saved in `qa.jsonl` and come
   back when you open the page again; 消す deletes one.
-- **Send to ArtiTail.** `ArtiTail へ` sends the page, its records and your Q&A to
-  [ArtiTail](https://github.com/mh-mobile/artitail). Sending again adds a version.
+- **Send to ArtiTail (optional).** [ArtiTail](https://github.com/mh-mobile/artitail) is a viewer for
+  artifacts that you host yourself on your Tailscale network. With its URL set, `ArtiTail へ` sends the
+  page, its records and your Q&A. Sending again adds a version.
 - **Finish from the page.** 終える lets you write what to tell the original work, then stops the
   page's server; the agent picks it up from there.
 
@@ -44,10 +45,10 @@ page has, and requests with another `Host` are refused.
 
 ## Requirements
 
-- macOS (Linux may work but is untested).
-- [Claude Code](https://claude.com/claude-code) (`claude` answers the questions; it uses your Claude usage).
-- Node.js 18+.
-- For ArtiTail: an ArtiTail URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url`, and curl.
+- macOS. Linux is untested (use `xdg-open` where it says `open`).
+- [Claude Code](https://claude.com/claude-code), tested with 2.1 (`claude` answers the questions; it uses your Claude usage).
+- Node.js 18+ (tested with 22).
+- For ArtiTail: its URL in `ARTITAIL_URL` or `~/.diagwalk/artitail-url` (shared with diagwalk), and curl.
 
 ## Install
 
@@ -58,6 +59,8 @@ mkdir -p ~/.claude/skills && ln -s ~/explain-html ~/.claude/skills/explain-html
 
 Then type `/explain-html` with a topic in a new Claude Code session.
 
+To uninstall, remove the link, `~/explain-html`, `~/.explain-html/` (your pages too) and `~/.cache/explain-html/`.
+
 Codex should work too (untested): link it into `~/.agents/skills` instead, and mention it as `$explain-html`. Codex asks before writing outside the workspace or using the network.
 
 ## Files
@@ -65,7 +68,7 @@ Codex should work too (untested): link it into `~/.agents/skills` instead, and m
 - `SKILL.md`: the procedure the agent follows.
 - `serve.mjs`: serves a topic folder and answers questions. `node serve.mjs --self-test` runs its checks.
 - `ask.js`: the question panel the server adds to the page.
-- `artitail.mjs`: sends files to ArtiTail as one artifact.
+- `artitail.mjs`: sends files to ArtiTail as one artifact (the same file as explain-video's).
 
 ## Credits
 
