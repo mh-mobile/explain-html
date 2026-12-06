@@ -123,6 +123,11 @@ function serve(dir, port) {
       if (!b) { res.writeHead(413); return res.end(); }
       const at = { page: pageOf(dir, b.page), selector: String(b.selector ?? "").slice(0, 500), text: String(b.text ?? "").slice(0, 500), html: String(b.html ?? "").slice(0, 6000) };
       if (path === "/__explain/here") { where(at); res.writeHead(204); return res.end(); }
+      // This page's questions so far, for the panel after a reload
+      if (path === "/__explain/qa") {
+        res.writeHead(200, { "content-type": TYPES[".json"], "cache-control": "no-store" });
+        return res.end(JSON.stringify(readQa(dir).filter((e) => e.page === at.page).map(({ selector, text, q, a }) => ({ selector, text, q, a }))));
+      }
       if (path === "/__explain/send") {
         if (sending) { res.writeHead(409); return res.end(JSON.stringify({ error: "送っている途中です" })); }
         sending = true;

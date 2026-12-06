@@ -109,6 +109,24 @@
     log.scrollTop = 0; // the new one is on top: show it
     Object.assign($(".talk"), { hidden: false, textContent: `問答（${log.children.length}）` });
   };
+  // What the agent read, a line each （Read x）: dimmed, apart from the answer
+  const answer = (ad, s) => ad.replaceChildren(...s.split("\n").flatMap((l, i) => [i ? "\n" : "", /^（\w+ .*）$/.test(l) ? Object.assign(document.createElement("span"), { className: "tool", textContent: l }) : l]));
+  const asked = (where, q) => turn(div("where", `選んだ所：${where}`), div("q", q));
+  // The questions asked on this page before (kept in qa.jsonl), oldest first so the newest ends on top. The last
+  // place asked about is picked again: 問答 then asks about it.
+  post("qa", { page: location.pathname }).then((r) => (r.ok ? r.json() : [])).then((qa) => {
+    for (const e of qa) {
+      const t = asked(e.text || e.selector, e.q);
+      t.append(div("a"));
+      answer(t.lastChild, e.a);
+      add(t);
+    }
+    const last = qa.at(-1);
+    if (last && !chosen) {
+      chosen = { selector: last.selector, text: last.text, html: "" };
+      $(".what").textContent = `選んだ所：${last.text || last.selector}`;
+    }
+  }).catch(() => {});
   let asking = null;
   const ask = async () => {
     const q = text.value.trim();
@@ -118,7 +136,9 @@
     asking = new AbortController();
     text.value = "";
     const ad = div("a", "…");
-    add(turn(div("where", `選んだ所：${chosen.text || chosen.selector}`), div("q", q), ad));
+    const t = asked(chosen.text || chosen.selector, q);
+    t.append(ad);
+    add(t);
     try {
       const r = await fetch("/__explain/ask", { method: "POST", signal: asking.signal, headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify({ page: location.pathname, ...chosen, q }) });
       if (!r.ok) throw failed(r);
@@ -129,8 +149,7 @@
         const { done, value } = await reader.read();
         if (done) break;
         s += dec.decode(value, { stream: true });
-        // What the agent read, a line each （Read x）: dimmed, apart from the answer
-        ad.replaceChildren(...s.split("\n").flatMap((l, i) => [i ? "\n" : "", /^（\w+ .*）$/.test(l) ? Object.assign(document.createElement("span"), { className: "tool", textContent: l }) : l]));
+        answer(ad, s);
       }
     } catch (e) {
       if (e.name !== "AbortError") ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
