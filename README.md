@@ -38,10 +38,14 @@ What it makes stays in `~/.explain-html/<date>-<topic>/`. Delete a folder when y
   (the page, `reader.md`, `checks.json`, cloned code in `repos/`) to Anthropic, as any Claude Code session
   does. It can only read (`--restricted`, Read/Grep/Glob, the topic folder).
 - `ArtiTail へ` uploads the pages, `assets/`, `reader.md`, `checks.json` and the Q&A to the ArtiTail URL you
-  set. Nothing is sent without it. Don't put secrets in those files.
+  set. Nothing is sent without it. Don't put secrets in those files. Answers can quote the code `claude -p`
+  read in `repos/`; look at them before sending if that code holds secrets.
 
-The page is served by `serve.mjs` on 127.0.0.1 only. Questions need a per-run token that only the
-page has, and requests with another `Host` are refused.
+The page is served by `serve.mjs` on 127.0.0.1 only, and opens only from the URL the agent prints: it
+carries a per-run key (`?k=...`) that the browser keeps in a cookie. After the server restarts, open the
+new URL it prints; the old tab can't just reload. Questions also need a per-run token that only the page
+has, requests with another `Host` are refused, and the page can't load anything from other sites or
+`fetch()` to them (links still navigate). An answer is stopped after 5 minutes.
 
 ## Requirements
 

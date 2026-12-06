@@ -4,8 +4,8 @@
   // Not in a frame: the page around it has its own
   if (top !== window) return;
   const token = document.currentScript?.dataset.token ?? "";
-  // 403: the server was started again, with another token
-  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。ページを読み込み直してください" : r.status === 409 ? "前の答えを書いている途中です。少し待ってから聞いてください" : `サーバーの答え ${r.status}`);
+  // 403: the server was started again, with another key and token: only its new URL opens the page
+  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。エージェントが出す新しい URL を開いてください" : r.status === 409 ? "前の答えを書いている途中です。少し待ってから聞いてください" : `サーバーの答え ${r.status}`);
   const post = (path, body) => fetch(`/__explain/${path}`, { method: "POST", headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify(body) });
 
   const host = document.createElement("div");
@@ -188,8 +188,10 @@
         s += dec.decode(value, { stream: true });
         answer(ad, s);
       }
-      // Kept only if the agent said something: not when it failed before a word (the server keeps nothing then)
-      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l))) keptAt(t, r.headers.get("x-explain-at"));
+      // Kept only if the agent said something: not when it failed before a word (the server keeps nothing then), nor
+      // when the server's last line says it wasn't kept
+      const last = s.trimEnd().split("\n").at(-1);
+      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l)) && !/^(問答を残せない|（5 分で止めました）)/.test(last)) keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
       if (e.name !== "AbortError") ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
     }

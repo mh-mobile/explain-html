@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Serves an explain-html topic folder to read in a browser, with a question layer added to its pages:
 // pick a part of the page and ask; another `claude -p` answers from that part, the page's file and the topic's records.
-// usage: node serve.mjs <topic-folder> [port]          → prints the URL (port 0 or none: any free one)
+// usage: node serve.mjs <topic-folder> [port]          → prints the URL to open, with its key (port 0 or none: any free one)
 //        node serve.mjs --send <topic-folder> [project] [title]   → sends it to ArtiTail, says where it is
 //        node serve.mjs --self-test
 // Where the reader stands goes to ~/.cache/explain-html/<folder>/state.json, for the agent to read ("ここ").
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { appendFileSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -81,6 +81,37 @@ export function pageOf(root, p) {
 // DNS rebinding: a site whose name is pointed at 127.0.0.1 could read a page (and the token in it), then ask.
 export const okHost = (host, port) => host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 
+// Secrets compared in constant time; anything else (a missing header, another length) is just false.
+export const same = (a, b) => {
+  const [x, y] = [Buffer.from(String(a ?? "")), Buffer.from(String(b))];
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+// The key's cookie, named for the port: cookies don't tell ports apart, and another run may be open on another one.
+export const keyOf = (cookie, port) => String(cookie ?? "").split(";").map((s) => s.trim()).find((s) => s.startsWith(`explain-${port}=`))?.slice(`explain-${port}=`.length);
+// Any local process could fetch a page and the token in it: only the browser opened with the key in the URL may.
+// "key": the URL the agent printed (made a cookie, then left), "ok": the cookie, "host"/"nokey": refused. Host first.
+// ponytail: the key lasts the whole run, so a second browser can open it too; a one-time key would stop that.
+export function gate({ method, url, headers }, port, key) {
+  if (!okHost(headers.host, port)) return "host";
+  if (method === "GET" && same(new URLSearchParams(url.slice(url.split(/[?#]/)[0].length)).get("k"), key)) return "key";
+  return same(keyOf(headers.cookie, port), key) ? "ok" : "nokey";
+}
+
+// On every response. A page is written by the agent from material it didn't write, and runs with the token: it can
+// load and send only to this server (a navigation still leaves; links must work). Anything else, an SVG with a script
+// opened by itself say, runs nothing and isn't this origin (sandbox).
+const PAGE = "default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+export const headersFor = (type) => ({
+  "content-type": type, "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
+  "content-security-policy": type.startsWith("text/html") ? PAGE : "sandbox; default-src 'none'; frame-ancestors 'none'",
+});
+
+// What it writes in the topic folder and the cache, as the file itself: a link put there (a folder from someone
+// else) doesn't lead the write elsewhere. The reader's only.
+const own = (flag) => ({ flag: constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | flag, mode: 0o600 });
+export const put = (file, text) => writeFileSync(file, text, own(constants.O_TRUNC));
+export const add = (file, text) => appendFileSync(file, text, own(constants.O_APPEND));
+
 // The question layer goes into every HTML page served (never into what is sent to ArtiTail).
 export const inject = (html, token) => {
   const tag = `<script src="/__explain/ask.js" data-token="${token}"></script>`;
@@ -115,7 +146,7 @@ export function forget(dir, at) {
   const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
   const kept = lines.filter((l) => { try { return JSON.parse(l)?.at !== at; } catch { return true; } });
   if (kept.length === lines.length) return;
-  writeFileSync(`${file}.new`, kept.map((l) => l + "\n").join(""));
+  put(`${file}.new`, kept.map((l) => l + "\n").join(""));
   renameSync(`${file}.new`, file);
 }
 
@@ -142,8 +173,8 @@ function serve(dir, port) {
   // Asking runs claude, sending goes out: only the layer this server put in its pages may ask for them.
   // Another site can't add the header without asking first (CORS), and this server never says yes.
   const token = randomBytes(16).toString("hex");
+  const key = randomBytes(16).toString("hex"); // to open the pages at all (gate)
   const aside = putAside(join(dir, "return.md"));
-  if (aside) console.error(`前の return.md を ${aside} に移した`);
   const state = join(homedir(), ".cache", "explain-html", basename(dir));
   mkdirSync(state, { recursive: true });
   chmodSync(state, 0o700); // what was selected on the page: the reader's only
@@ -154,19 +185,29 @@ function serve(dir, port) {
     req.on("data", (d) => { if (b !== null) b = b.length + d.length > 1e6 ? null : b + d; });
     req.on("end", () => { if (b === null) return ok(null); try { ok(Object(JSON.parse(b))); } catch { ok({}); } });
   });
-  const where = (w) => writeFileSync(join(state, "state.json"), JSON.stringify({ folder: dir, ...w, at: new Date().toISOString() }, null, 2));
+  const where = (w) => put(join(state, "state.json"), JSON.stringify({ folder: dir, ...w, at: new Date().toISOString() }, null, 2));
   let sending = false;
   let asking = 0; // answers being written now
 
   const handle = async (req, res) => {
-    if (!okHost(req.headers.host, server.address().port)) { res.writeHead(403); return res.end("forbidden"); }
+    for (const [k, v] of Object.entries(headersFor(TYPES[".txt"]))) res.setHeader(k, v); // writeHead's go over these
+    const { port } = server.address();
+    const may = gate(req, port, key);
+    if (may === "host") { res.writeHead(403); return res.end("forbidden"); }
     const path = req.url.split(/[?#]/)[0];
+    // The key out of the URL (the #fragment stays). One leading /: //host would lead to another site.
+    if (may === "key") {
+      res.writeHead(303, { "set-cookie": `explain-${port}=${key}; HttpOnly; SameSite=Lax; Path=/`, location: path.replace(/^[/\\]+/, "/") });
+      return res.end();
+    }
+    if (may !== "ok") { res.writeHead(403); return res.end("この URL では開けません。エージェントが出した URL（?k= 付き）を開いてください"); }
     if (path === "/__explain/ask.js") {
       res.writeHead(200, { "content-type": TYPES[".js"], "cache-control": "no-store" });
       return res.end(readFileSync(join(here, "ask.js")));
     }
     if (path.startsWith("/__explain/")) {
-      if (req.method !== "POST" || req.headers["x-explain-token"] !== token) { res.writeHead(403); return res.end("forbidden"); }
+      // The cookie isn't enough: SameSite doesn't tell 127.0.0.1's other ports from this one
+      if (req.method !== "POST" || !same(req.headers["x-explain-token"], token)) { res.writeHead(403); return res.end("forbidden"); }
       const b = await body(req);
       if (!b) { res.writeHead(413); return res.end(); }
       const at = { page: pageOf(dir, b.page), selector: String(b.selector ?? "").slice(0, 500), text: String(b.text ?? "").slice(0, 500), html: String(b.html ?? "").slice(0, 6000) };
@@ -181,7 +222,7 @@ function serve(dir, port) {
       if (path === "/__explain/finish") {
         if (sending || asking) { res.writeHead(409, { "content-type": TYPES[".json"] }); return res.end(JSON.stringify({ error: `${sending ? "ArtiTail に送っている" : "答えている"}途中です。終わってから押してください` })); }
         const text = String(b.text ?? "").trim().slice(0, 20000);
-        writeFileSync(join(dir, "return.md"), text ? `${text}\n` : "（元の作業に伝えることはありません）\n");
+        put(join(dir, "return.md"), text ? `${text}\n` : "（元の作業に伝えることはありません）\n");
         res.writeHead(204);
         res.end();
         console.log(`終えた：${join(dir, "return.md")}`);
@@ -211,7 +252,7 @@ function serve(dir, port) {
     const file = safePath(dir, indexed(path));
     if (!file || !statSync(file).isFile()) { res.writeHead(404); return res.end("not found"); }
     const type = TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
-    res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+    res.writeHead(200, { ...headersFor(type), "cache-control": "no-store" });
     res.end(type.startsWith("text/html") ? inject(readFileSync(file, "utf8"), token) : readFileSync(file));
   };
   // One request's failure is that request's: the server goes on.
@@ -253,6 +294,9 @@ function serve(dir, port) {
     child.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
     const st = { answer: "", ended: true };
     asking += 1;
+    // A claude that doesn't end (a loop, a hang) would hold one of the two answers for good
+    let late = false;
+    const timer = setTimeout(() => { late = true; child.kill(); }, (Number(process.env.EXPLAIN_ANSWER_SECONDS) || 300) * 1000);
     child.stdout.on("data", (d) => {
       buf += d;
       for (let i; (i = buf.indexOf("\n")) >= 0; ) {
@@ -267,17 +311,23 @@ function serve(dir, port) {
     res.on("close", () => { if (child.exitCode === null) child.kill(); });
     child.on("close", (code) => {
       asking -= 1;
+      clearTimeout(timer);
       const { answer } = st;
-      if (code && !answer) res.write(`\n失敗しました（${code}）：${err.trim()}`);
+      if (late) res.write("\n（5 分で止めました）"); // cut short: not kept
+      else if (code && !answer) res.write(`\n失敗しました（${code}）：${err.trim()}`);
       try {
-        if (answer && !child.killed) appendFileSync(join(dir, "qa.jsonl"), JSON.stringify({ page: at.page, selector: at.selector, text: at.text, q: at.q, a: answer.trim(), at: when }) + "\n");
+        if (answer && !child.killed) add(join(dir, "qa.jsonl"), JSON.stringify({ page: at.page, selector: at.selector, text: at.text, q: at.q, a: answer.trim(), at: when }) + "\n");
       } catch (e) { res.write(`\n問答を残せない：${e.message}`); }
       res.end();
     });
   };
 
   server.on("error", (e) => die(e.code === "EADDRINUSE" ? `ポート ${port} は、ほかが使っている` : e.message));
-  server.listen(port, "127.0.0.1", () => console.log(`http://127.0.0.1:${server.address().port}/`));
+  // The URL first: with nohup, serve.log's first line is what to open
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`http://127.0.0.1:${server.address().port}/?k=${key}`);
+    if (aside) console.error(`前の return.md を ${aside} に移した`);
+  });
 }
 
 function demo() {
@@ -295,12 +345,52 @@ function demo() {
     for (const p of [undefined, "", "/assets", "/none.html", "/repos/r.rs"]) assert.equal(pageOf(d, p), "/index.html", `pageOf ${p}`);
     assert.ok(okHost("127.0.0.1:8080", 8080) && okHost("localhost:8080", 8080));
     for (const h of [undefined, "127.0.0.1", "127.0.0.1:8081", "evil.example:8080", "localhost.evil.example:8080"]) assert.ok(!okHost(h, 8080), `okHost ${h}`);
+    // The key: in constant time, any other length false (not thrown); the cookie of this port only; Host first, ?k= on GET only
+    const K = "0123456789abcdef0123456789abcdef";
+    assert.ok(same(K, K) && !same(K.slice(0, -1) + "0", K) && !same(K.slice(1), K) && !same(K + "0", K) && !same(undefined, K) && !same("é".repeat(16), K));
+    assert.equal(keyOf(`a=b; explain-8080=${K}`, 8080), K);
+    for (const c of [undefined, `explain-80800=${K}`, `explain-808=${K}`, `xexplain-8080=${K}`]) assert.equal(keyOf(c, 8080), undefined, `keyOf ${c}`);
+    const req = (method, url, headers) => ({ method, url, headers: { host: "127.0.0.1:8080", ...headers } });
+    const gates = [
+      [req("GET", `/?k=${K}`), "key"], [req("GET", `/a/b.html?x=1&k=${K}`), "key"], [req("GET", "/", { cookie: `explain-8080=${K}` }), "ok"],
+      [req("POST", "/__explain/ask", { cookie: `explain-8080=${K}` }), "ok"], [req("POST", `/__explain/ask?k=${K}`), "nokey"],
+      [req("GET", `/?k=${K.slice(1)}`), "nokey"], [req("GET", "/?k="), "nokey"], [req("GET", `/k=${K}`), "nokey"], [req("GET", "/"), "nokey"],
+      [req("GET", "/", { cookie: `explain-9090=${K}` }), "nokey"], [req("GET", "/", { cookie: `explain-8080=${K}0` }), "nokey"],
+      [req("GET", `/?k=${K}`, { host: "evil.example:8080", cookie: `explain-8080=${K}` }), "host"],
+    ];
+    for (const [r, want] of gates) assert.equal(gate(r, 8080, K), want, `gate ${r.method} ${r.url} ${JSON.stringify(r.headers)}`);
+    // Pages may load and send only to this server; anything else is a sandbox (an SVG opened by itself runs nothing)
+    for (const t of Object.values(TYPES).concat("application/octet-stream")) {
+      const h = headersFor(t);
+      assert.equal(h["content-type"], t);
+      assert.deepEqual([h["x-content-type-options"], h["referrer-policy"], h["x-frame-options"]], ["nosniff", "no-referrer", "DENY"], t);
+      assert.match(h["content-security-policy"], t === TYPES[".html"] ? /^default-src 'self' 'unsafe-inline' data: blob:; connect-src 'self';.*frame-ancestors 'none'$/ : /^sandbox; default-src 'none'; frame-ancestors 'none'$/, t);
+    }
     writeFileSync(join(d, "qa.jsonl"), '{"q":"a","a":"b"}\n{"q":"c\nnull\n{"q":"d","a":"e"}\n');
     assert.deepEqual(readQa(d).map((e) => e.q), ["a", "d"]);
     writeFileSync(join(d, "qa.jsonl"), '{"q":"a","at":"1"}\n{"q":"c\n{"q":"d","at":"2"}\n');
     forget(d, "1");
     forget(d, "");
     assert.equal(readFileSync(join(d, "qa.jsonl"), "utf8"), '{"q":"c\n{"q":"d","at":"2"}\n', "forget takes that line only");
+    // Written as the file itself, never through a link put in its place; private when made
+    writeFileSync(join(d, "target"), "T");
+    for (const f of ["qa.jsonl.new", "return.md", "state.json"]) symlinkSync(join(d, "target"), join(d, f));
+    assert.throws(() => forget(d, "2"), { code: "ELOOP" });
+    assert.throws(() => put(join(d, "return.md"), "x"), { code: "ELOOP" });
+    assert.throws(() => put(join(d, "state.json"), "x"), { code: "ELOOP" });
+    rmSync(join(d, "qa.jsonl.new"));
+    renameSync(join(d, "qa.jsonl"), join(d, "qa.jsonl.was"));
+    symlinkSync(join(d, "target"), join(d, "qa.jsonl"));
+    assert.throws(() => add(join(d, "qa.jsonl"), "x"), { code: "ELOOP" });
+    assert.equal(readFileSync(join(d, "target"), "utf8"), "T", "nothing written through a link");
+    for (const f of ["qa.jsonl", "return.md", "state.json"]) rmSync(join(d, f));
+    renameSync(join(d, "qa.jsonl.was"), join(d, "qa.jsonl"));
+    put(join(d, "state.json"), "longer text");
+    put(join(d, "state.json"), "short");
+    add(join(d, "new.jsonl"), "a\n");
+    add(join(d, "new.jsonl"), "b\n");
+    assert.deepEqual([readFileSync(join(d, "state.json"), "utf8"), readFileSync(join(d, "new.jsonl"), "utf8")], ["short", "a\nb\n"]);
+    assert.equal(statSync(join(d, "new.jsonl")).mode & 0o777, 0o600);
     // The answers of one page only, kept fields only
     writeFileSync(join(d, "qa.jsonl"), '{"page":"/index.html","q":"a","a":"b","at":"1","html":"<p>"}\n{"page":"/a.html","q":"c","a":"d","at":"2"}\n');
     assert.deepEqual(qaOf(d, "/index.html"), [{ selector: undefined, text: undefined, q: "a", a: "b", at: "1" }]);
