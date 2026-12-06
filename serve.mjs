@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -136,6 +136,7 @@ function serve(dir, port) {
   const token = randomBytes(16).toString("hex");
   const state = join(homedir(), ".cache", "explain-html", basename(dir));
   mkdirSync(state, { recursive: true });
+  chmodSync(state, 0o700); // what was selected on the page: the reader's only
   // As text, so a character split between chunks stays whole. Past 1 MB: null. Object(): a JSON null reads as {}.
   const body = (req) => new Promise((ok) => {
     let b = "";
@@ -191,6 +192,8 @@ function serve(dir, port) {
           sending = false;
         }
       }
+      // Each answer runs a claude. Two, not one: asking again stops the last answer, but its claude ends a moment later.
+      if (path === "/__explain/ask" && asking >= 2) { res.writeHead(409); return res.end(); }
       if (path === "/__explain/ask" && typeof b.q === "string" && b.q.trim()) return ask(res, { ...at, q: b.q.trim().slice(0, 2000) });
       res.writeHead(404);
       return res.end();

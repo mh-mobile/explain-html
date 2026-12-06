@@ -5,7 +5,7 @@
   if (top !== window) return;
   const token = document.currentScript?.dataset.token ?? "";
   // 403: the server was started again, with another token
-  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。ページを読み込み直してください" : `サーバーの答え ${r.status}`);
+  const failed = (r) => new Error(r.status === 403 ? "サーバーが起動し直された。ページを読み込み直してください" : r.status === 409 ? "前の答えを書いている途中です。少し待ってから聞いてください" : `サーバーの答え ${r.status}`);
   const post = (path, body) => fetch(`/__explain/${path}`, { method: "POST", headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify(body) });
 
   const host = document.createElement("div");

@@ -8,7 +8,9 @@ disable-model-invocation: true
 # explain-html
 
 題材を調べて、インタラクティブな HTML の解説ページを作り、ブラウザーで読んでもらう。読む人は、ページの好きな所を選んで質問できる。成果は、分かったことを元の作業へ返すまとめ（7）。ページと問答は、開き直せるように残す。
-Claude Code と Codex で使える。以下の `<eh>` は、この SKILL.md があるフォルダー（Claude Code なら `${CLAUDE_SKILL_DIR}`）。要るもの：Node 18 以上、`claude`（質問に答える）、`curl`（ArtiTail に送る）。
+Claude Code と Codex で使える。以下の `<eh>` は、この SKILL.md があるフォルダー（Claude Code なら `${CLAUDE_SKILL_DIR}`）。要るもの：Node 18 以上、`claude`（質問に答える。2.1 で試した）、`curl`（ArtiTail に送る）。macOS で試している（Linux では `open` の代わりに `xdg-open`）。
+
+最初に `command -v node claude curl` で、要るものがあるかを見る。`node` がなければ止めて伝える。`claude` か `curl` がなければ、ページは作れるが、質問か ArtiTail への送信ができないと伝えてから進める。
 
 explain-video（`/explain-video`）の HTML 版。読み手、確かめたこと、問答、ArtiTail の決まりは同じにしてある。
 
@@ -57,19 +59,20 @@ explain-video（`/explain-video`）の HTML 版。読み手、確かめたこと
 node <eh>/serve.mjs <フォルダー> [ポート]     # バックグラウンドで。表示された URL を開く
 ```
 
-- **T3 Code から**：表示された URL を、プレビュー欄で開く。
+- **T3 Code から**（プレビュー欄の道具 `preview_open` がある。名前だけ載っている遅延ツール `mcp__t3-code__preview_open` でもよい）：表示された URL を、プレビュー欄で開く。
 - **端末の Claude Code / Codex から**：`open <URL>` で、ふつうのブラウザーに開く。ターミナルには表示しない（HTML は端末では動かない）。
-- バックグラウンドで動かすときは、止まると知らせが届く形にし、時間の上限をいちばん長くする（Claude Code の Bash なら `run_in_background` と `timeout: 7200000`）。止まった知らせが届かないとき（Codex など）は、「終える」を押したら会話で一言知らせてほしい、とユーザーに伝える（7 へ）。
-- Codex では、`~/.explain-html` への書き込み、サーバー（127.0.0.1 で聞き、`claude -p` がネットに出る）、ArtiTail への送信が、作業の場所やサンドボックスの外になり、許可を求められることがある。求めてから進める。
+- バックグラウンドで動かすときは、止まると知らせが届く形にし、時間の上限をいちばん長くする（Claude Code の Bash なら `run_in_background` と `timeout: 7200000`）。
+- そういう形がないとき（Codex など）は、`nohup node <eh>/serve.mjs <フォルダー> > <フォルダー>/serve.log 2>&1 &` で動かし、`serve.log` の 1 行目の URL を開く。「終える」を押したら会話で一言知らせてほしい、とユーザーに伝える（7 へ）。
+- Codex では、`~/.explain-html` と `~/.cache/explain-html` への書き込み、サーバー（127.0.0.1 で聞き、`claude -p` がネットに出る）、ArtiTail への送信が、作業の場所やサンドボックスの外になり、許可を求められることがある。求めてから進める。
 - サーバーは手元（127.0.0.1）だけで聞く。ページの「終える」で止まる。
-- サーバーが止まったら、まず `<フォルダー>/return.md` があるかを見る。あれば「終える」で止まったので、7 へ進む。なければ時間切れなので、**前と同じポート**を渡して起動し直す（開いているタブを読み込み直せば、そのまま続けられる）。
+- サーバーが止まったら、まず `<フォルダー>/return.md` があるかを見る。あれば「終える」で止まったので、7 へ進む。なければ時間切れなので、**前と同じポート**を渡して起動し直す（開いているタブを読み込み直せば、そのまま続けられる）。「ポート N は、ほかが使っている」と出たら、前のサーバーが残っていないかを `lsof -nP -iTCP:<ポート> -sTCP:LISTEN` で見る。前のサーバーなら止めてから、ほかのものならポートを渡さずに起動し、新しい URL を伝える。
 
 伝えるのは、ページ右下の「? 質問」（押してから、聞きたい所をクリックし、質問を書く）、「問答」（これまでの問答。開き直しても `qa.jsonl` から出る。「消す」で 1 件ずつ消せる）、「ArtiTail へ」、「終える」（読み終えたら押す。元の作業に伝えることを書いて「メインに送って閉じる」）、`?` の質問には手元の `claude -p` が答えるので、Claude の利用枠を使うこと（Codex から使っていても）。ページの中身を会話に書き直さない。
 
 ## 6. 「ここ」と言われたら
 
-- `~/.cache/explain-html/<フォルダー名>/state.json` を読む。最後に「? 質問」で選んだ所（ページ、CSS セレクター、文字、HTML）がある。
-- T3 Code なら、`preview_snapshot` で画面も見る。
+- `~/.cache/explain-html/<フォルダー名>/state.json` を読む。最後に「? 質問」で選んだ所（ページ、CSS セレクター、文字、HTML）がある。選んだあとに読み進めていれば、ここは古い。`at` の時刻が古ければ、そう添える。
+- T3 Code なら、`preview_snapshot` で今の画面を先に見る。
 - 答えは、ページの HTML と、題材のフォルダーの記録（`checks.json`、`reader.md`、`repos/` のコード）を根拠にする。
 
 ## 7. 「終わった」と言われたら、またはページの「終える」でサーバーが止まったら
@@ -99,7 +102,7 @@ node <eh>/serve.mjs --send <フォルダー> <project> "<題名>"
 
 ## この道具を直すとき
 
-- `serve.mjs`：ページを配り、質問を受け（`claude -p`）、ArtiTail に送る。`ask.js`：ページに足す「? 質問」と「ArtiTail へ」。`artitail.mjs`：送る処理（explain-video の steps.mjs から写したもの。explain-xxx の 3 つ目を作るときに、共通の部品にする）。
-- `node <eh>/serve.mjs --self-test`（Host とパスの守り、送るファイルの一覧、問答の読み方、ArtiTail の URL の決め方、仕掛けの差し込み）。
+- `serve.mjs`：ページを配り、質問を受け（`claude -p`）、ArtiTail に送る。`ask.js`：ページに足す「? 質問」と「ArtiTail へ」。`artitail.mjs`：送る処理。explain-video にも同じファイルがある。直すときは両方を同じにする（入れ方が clone なので、共有のパッケージにはしない）。
+- `node <eh>/serve.mjs --self-test`（Host とパスの守り、送るファイルの一覧、問答の読み方、ArtiTail の URL と答えの確かめ方、仕掛けの差し込み）。
 - 質問と送信は、サーバーがページに入れた合言葉（`x-explain-token`）がないと断る。ほかのサイトからは、この見出しを付けて送れない。
 - Host が `127.0.0.1:<ポート>` か `localhost:<ポート>` でなければ、どの要求も断る（DNS rebinding で、ほかのサイトがページと合言葉を読まないように）。
