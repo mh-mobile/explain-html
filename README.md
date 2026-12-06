@@ -29,8 +29,15 @@ what you learned.
 - **Finish from the page.** 終える lets you write what to tell the original work, then stops the
   page's server; the agent picks it up from there.
 
-Everything stays on your machine in `~/.explain-html/<date>-<topic>/`. Delete a folder when you no
-longer need it.
+What it makes stays in `~/.explain-html/<date>-<topic>/`. Delete a folder when you no longer need it.
+
+### What leaves your machine
+
+- A question runs `claude -p`, which sends it, the part you selected, and what it reads in the topic folder
+  (the page, `reader.md`, `checks.json`, cloned code in `repos/`) to Anthropic, as any Claude Code session
+  does. It can only read (`--restricted`, Read/Grep/Glob, the topic folder).
+- `ArtiTail へ` uploads the pages, `assets/`, `reader.md`, `checks.json` and the Q&A to the ArtiTail URL you
+  set. Nothing is sent without it. Don't put secrets in those files.
 
 The page is served by `serve.mjs` on 127.0.0.1 only. Questions need a per-run token that only the
 page has, and requests with another `Host` are refused.
@@ -46,7 +53,7 @@ page has, and requests with another `Host` are refused.
 
 ```sh
 git clone https://github.com/mh-mobile/explain-html.git ~/explain-html
-ln -s ~/explain-html ~/.claude/skills/explain-html
+mkdir -p ~/.claude/skills && ln -s ~/explain-html ~/.claude/skills/explain-html
 ```
 
 Then type `/explain-html` with a topic in a new Claude Code session.

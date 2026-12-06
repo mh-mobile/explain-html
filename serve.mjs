@@ -224,7 +224,7 @@ function serve(dir, port) {
     const when = new Date().toISOString();
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-explain-at": when });
     const child = spawn(process.env.EXPLAIN_CLAUDE ?? "claude", [
-      "-p", "--model", process.env.EXPLAIN_MODEL ?? "sonnet", "--effort", "low", "--append-system-prompt", HOW,
+      "-p", "--restricted", "--model", process.env.EXPLAIN_MODEL ?? "sonnet", "--effort", "low", "--append-system-prompt", HOW,
       "--tools", "Read,Grep,Glob", "--disallowedTools", "mcp__*", "--permission-mode", "dontAsk", "--add-dir", dir,
       "--settings", '{"disableAllHooks": true}', "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
       "--output-format", "stream-json", "--include-partial-messages", "--verbose",

@@ -25,7 +25,12 @@
 - **ArtiTail に送る。** 「ArtiTail へ」を押すと、ページ、記録、問答を [ArtiTail](https://github.com/mh-mobile/artitail) に送ります。2 回目からは同じ成果物の新しい版になります。
 - **ページから終える。** 「終える」を押し、元の作業に伝えることを書くと、ページのサーバーが止まります。エージェントはそこから続けます。
 
-作ったものは、すべて手元の `~/.explain-html/<日付>-<題材>/` に残ります。要らなくなったら、フォルダーごと消してください。
+作ったものは、手元の `~/.explain-html/<日付>-<題材>/` に残ります。要らなくなったら、フォルダーごと消してください。
+
+### 外に出るもの
+
+- 質問すると `claude -p` が動きます。質問、選んだ所、題材のフォルダーで読んだもの（ページ、`reader.md`、`checks.json`、`repos/` に clone したコード）が、ふつうの Claude Code と同じく Anthropic に送られます。答える側は読むことしかできません（`--restricted`、Read・Grep・Glob、題材のフォルダーだけ）。
+- 「ArtiTail へ」は、ページ、`assets/`、`reader.md`、`checks.json`、問答を、設定した ArtiTail の URL に送ります。URL がなければ何も送りません。これらのファイルに秘密を書かないでください。
 
 ページは `serve.mjs` が配信し、手元（127.0.0.1）でだけ受け付けます。質問するには、起動のたびに作られる、ページだけが持つトークンが要ります。`Host` が違う要求は断ります。
 
@@ -40,7 +45,7 @@
 
 ```sh
 git clone https://github.com/mh-mobile/explain-html.git ~/explain-html
-ln -s ~/explain-html ~/.claude/skills/explain-html
+mkdir -p ~/.claude/skills && ln -s ~/explain-html ~/.claude/skills/explain-html
 ```
 
 新しい Claude Code のセッションで、`/explain-html` に続けて題材を打ちます。
