@@ -168,7 +168,8 @@
   }).catch(() => {});
   let asking = null;
   // 消す only if the server kept it: asked, not read from the answer's words (an answer may say 失敗しました itself)
-  const keptHere = (page, at) => (at ? post("qa", { page }).then((x) => (x.ok ? x.json() : [])).then((qa) => qa.some((e) => e.at === at)).catch(() => false) : false);
+  // The entry kept, null if none, undefined if the server couldn't say.
+  const keptHere = (page, at) => (at ? post("qa", { page }).then((x) => (x.ok ? x.json() : Promise.reject())).then((qa) => qa.find((e) => e.at === at) ?? null).catch(() => undefined) : null);
   const ask = async () => {
     const q = text.value.trim();
     if (!chosen) { $(".what").textContent = "先に「? 質問」で選ぶ"; return; }
@@ -197,8 +198,12 @@
       }
       if (await keptHere(page, keptAs)) keptAt(t, keptAs);
     } catch (e) {
-      // Asked again: stopped, and kept only if it had ended at the server before that (then it says so with 消す)
-      if (e.name === "AbortError") { if (await keptHere(page, keptAs)) keptAt(t, keptAs); else answer(ad, `${s}\n（止めました。残していません）`); }
+      // Asked again: stopped, and kept only if it had ended at the server before that (then all of it, with 消す)
+      if (e.name === "AbortError") {
+        const kept = await keptHere(page, keptAs);
+        if (kept) { answer(ad, kept.a); keptAt(t, keptAs); }
+        else answer(ad, `${s}\n（止めました。${kept === null ? "残していません" : "残したかは、開き直すと分かります"}）`);
+      }
       else ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
     }
   };
