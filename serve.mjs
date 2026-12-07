@@ -297,18 +297,17 @@ function serve(dir, port) {
     child.stderr.on("data", (d) => (err = (err + d).slice(-2000)));
     const st = { answer: "", ended: true, failed: false };
     // A claude that doesn't end (a loop, a hang) would hold one of the two answers for good: killed, and KILLed if
-    // it stays. Counted off when it exits, not when its output closes (something it started may hold that open).
+    // it stays. Counted off at close, once its answer is kept (終える waits for that): an exited one's output is
+    // closed a second later even if something it started holds it.
     asking += 1;
-    let counted = true;
-    const ended = () => { if (counted) { counted = false; asking -= 1; } };
-    child.once("exit", ended);
-    child.once("error", ended); // never started: exit may not come
+    child.on("exit", () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 1000).unref());
     const kill = () => {
       child.kill();
       setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 5000).unref();
     };
     let late = false;
-    const timer = setTimeout(() => { late = true; kill(); }, (Number(process.env.EXPLAIN_ANSWER_SECONDS) || 300) * 1000);
+    // Not one that has said all and exited (its output closing): that answer is whole.
+    const timer = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) { late = true; kill(); } }, (Number(process.env.EXPLAIN_ANSWER_SECONDS) || 300) * 1000);
     child.stdout.on("data", (d) => {
       buf += d;
       for (let i; (i = buf.indexOf("\n")) >= 0; ) {
@@ -322,13 +321,17 @@ function serve(dir, port) {
     // The reader closed the page or asked again: stop the agent. What it had said by then is not kept (killed).
     res.on("close", () => { if (child.exitCode === null) kill(); });
     child.on("close", (code) => {
+      asking -= 1;
       clearTimeout(timer);
       const { answer } = st;
-      // Cut short or failed partway: not kept, and the page is told (its last line), so it offers no 消す
-      const keep = answer && !child.killed && !st.failed;
+      // Kept only when it ended well. Cut short or failed partway (an error, a crash, a signal from elsewhere): not
+      // kept, and the page is told (its last line), so it offers no 消す. Stopped here (the page closed, asked again): the page says so.
+      const failed = st.failed || code !== 0;
+      const keep = answer.trim() && !child.killed && !late && !failed;
       if (late) res.write("\n（時間切れで止めました。残していません）");
-      else if (code && !answer) res.write(`\n失敗しました（${code}）：${err.trim()}`);
-      else if (answer && !keep) res.write("\n（残していません）");
+      else if (child.killed) {}
+      else if (failed && !answer.trim()) { if (!st.failed) res.write(`\n失敗しました（${code ?? child.signalCode}）：${err.replace(/\s+/g, " ").trim()}`); }
+      else if (failed) res.write("\n（残していません）");
       try {
         if (keep) add(join(dir, "qa.jsonl"), JSON.stringify({ page: at.page, selector: at.selector, text: at.text, q: at.q, a: answer.trim(), at: when }) + "\n");
       } catch (e) { res.write(`\n問答を残せない：${e.message}`); }
@@ -434,7 +437,7 @@ function demo() {
   assert.equal(inject("İİ<body>x</BODY>y", "T"), 'İİ<body>x<script src="/__explain/ask.js" data-token="T"></script></BODY>y');
   // Odd lines from claude: passed over, never thrown (that would stop the server); a failure marks the answer
   const odd = { answer: "", ended: true };
-  for (const v of [null, 3, { type: "assistant", message: { content: "x" } }, { type: "assistant", message: { content: [null, { type: "tool_use", name: "Read", input: { file_path: 123 } }] } }]) relay(v, odd);
+  for (const v of [null, 3, { type: "assistant", message: { content: 5 } }, { type: "assistant", message: { content: [null, { type: "tool_use", name: "Read", input: { file_path: 123 } }] } }]) relay(v, odd);
   assert.equal(odd.failed, undefined);
   relay({ type: "result", is_error: true, result: "x" }, odd);
   assert.equal(odd.failed, true);

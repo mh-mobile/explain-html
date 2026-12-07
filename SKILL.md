@@ -49,13 +49,13 @@ explain-video（`/explain-video`）の HTML 版。読み手、確かめたこと
 - ページの冒頭のコメント（`<!-- -->`）に、何を元にしたか（コード、コミット、試した日、試した環境）と、確かめていないことを書く。質問に答えるエージェントが根拠として読む。
 - `/__explain` で始まるパスは使わない（サーバーが質問のために使う）。
 
-作ったら、ArtiTail に送るときの題名と project を `<フォルダー>/.artitail.json` に書いておく（`{"title": "…", "project": "…"}`。project の決め方は「ArtiTail に送る」の章）。ページの「ArtiTail へ」を最初に押したときから、この題名と project で送られる。
+作ったら、ArtiTail に送るときの題名と project を `<フォルダー>/.artitail.json` に書いておく（`{"title": "…", "project": "…"}`。project の決め方は「ArtiTail に送る」の章）。Write ツールで書く。シェルで書くなら `<<'EOF'` の形にする（`echo "…"` だと、題名の中のバッククォートや `$()` をシェルが動かす）。ページの「ArtiTail へ」を最初に押したときから、この題名と project で送られる。
 
 ## 4. 確かめる
 
 - ページのスクリプトを `node --check` で確かめる（`<script>` の中身を一度ファイルに書き出して）。
 - T3 Code なら、5 の方法で開き、プレビュー欄で `preview_snapshot` を撮り、操作できる所は `preview_act` で動かしてみる。`preview_resize`（`mode: "freeform", width: 375, height: 812`）でスマホの幅にし、`preview_set_appearance`（`colorScheme: "dark"`）で暗い画面にして、それぞれ撮る。はみ出し、重なり、「推測」の印を見る。
-- 端末からは、ページを見られない。確かめた所と、見ていない所を分けて伝える。Chrome があれば、先に 5 のサーバーを起動し、表示された URL（`?k=` 付き）を `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --user-data-dir="$(mktemp -d)" --window-size=500,900 --screenshot=<png> '<URL>'` で撮って見る（幅は 500px より狭くならず、明暗は macOS の設定のまま）。`file://` で開かない：サーバーの CSP がかからないので、配信したときだけ壊れるページ（外のサイトの読み込み、`eval`）を見逃す。
+- 端末からは、ページを見られない。確かめた所と、見ていない所を分けて伝える。Chrome があれば、先に 5 のサーバーを起動し、表示された URL（`?k=` 付き）を `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --user-data-dir="$(mktemp -d)" --window-size=500,900 --screenshot=<png> '<URL>'` で撮って見る（幅は 500px より狭くならず、明暗は macOS の設定のまま）。このサーバーは止めずに、5 でそのまま使う（URL も同じ。2 つ目を起動しない）。`file://` で開かない：サーバーの CSP がかからないので、配信したときだけ壊れるページ（外のサイトの読み込み、`eval`）を見逃す。
 
 ## 5. 見せる
 

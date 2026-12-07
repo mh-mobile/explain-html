@@ -69,7 +69,7 @@
       const same = [...(e.parentElement?.children ?? [])].filter((c) => c.tagName === e.tagName);
       parts.unshift(same.length > 1 ? `${e.tagName.toLowerCase()}:nth-of-type(${same.indexOf(e) + 1})` : e.tagName.toLowerCase());
     }
-    return ["body", ...parts].join(" > ");
+    return (e === document.body ? ["body", ...parts] : parts).join(" > "); // <html> itself (below a short body): html
   };
 
   // Sets one inline style; what it returns puts it back as it was (no style attribute if there was none), so none of
@@ -193,7 +193,7 @@
       // Kept only if the agent said something: not when it failed before a word (the server keeps nothing then), nor
       // when the server's last line says it wasn't kept
       const last = s.trimEnd().split("\n").at(-1);
-      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l)) && !/^問答を残せない|残していません）$/.test(last)) keptAt(t, r.headers.get("x-explain-at"));
+      if (s.split("\n").some((l) => l.trim() && !TOOL.test(l) && !/^(失敗しました|問答を残せない)/.test(l)) && !/^(問答を残せない|（(時間切れで止めました。)?残していません）$)/.test(last)) keptAt(t, r.headers.get("x-explain-at"));
     } catch (e) {
       // Asked again: this one was stopped, and the server kept nothing of it
       if (e.name === "AbortError") answer(ad, `${s}\n（止めました。残していません）`);
