@@ -335,6 +335,7 @@ function serve(dir, port) {
       else if (dropped) {}
       else if (failed && !answer.trim()) { if (!st.failed) res.write(`\n失敗しました（${code ?? child.signalCode}）：${err.replace(/\s+/g, " ").trim()}`); }
       else if (failed) res.write("\n（残していません）");
+      else if (!answer.trim()) res.write("\n（答えがありませんでした）");
       try {
         if (keep) add(join(dir, "qa.jsonl"), JSON.stringify({ page: at.page, selector: at.selector, text: at.text, q: at.q, a: answer.trim(), at: when }) + "\n");
       } catch (e) { res.write(`\n問答を残せない：${e.message}`); }
@@ -442,7 +443,7 @@ function demo() {
   const odd = { answer: "", ended: true };
   for (const v of [null, 3, { type: "assistant", message: { content: 5 } }, { type: "assistant", message: { content: [null, { type: "tool_use", name: "Read", input: { file_path: 123 } }] } }]) relay(v, odd);
   assert.equal(odd.failed, undefined);
-  relay({ type: "result", is_error: true, result: "x" }, odd);
+  if (relay({ type: "result", is_error: true, result: "x\ny" }, odd) !== "\n失敗しました：x y") throw new Error("relay: a failure on one line");
   assert.equal(odd.failed, true);
   return artitailDemo().then(() => console.log("ok"));
 }

@@ -167,6 +167,8 @@
     }
   }).catch(() => {});
   let asking = null;
+  // 消す only if the server kept it: asked, not read from the answer's words (an answer may say 失敗しました itself)
+  const keptHere = (page, at) => (at ? post("qa", { page }).then((x) => (x.ok ? x.json() : [])).then((qa) => qa.some((e) => e.at === at)).catch(() => false) : false);
   const ask = async () => {
     const q = text.value.trim();
     if (!chosen) { $(".what").textContent = "先に「? 質問」で選ぶ"; return; }
@@ -179,9 +181,12 @@
     t.append(ad);
     add(t);
     let s = "";
+    let keptAs = null; // the time the server keeps it under
+    const page = location.pathname; // once: the page may change its path while it answers
     try {
-      const r = await fetch("/__explain/ask", { method: "POST", signal: asking.signal, headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify({ page: location.pathname, ...chosen, q }) });
+      const r = await fetch("/__explain/ask", { method: "POST", signal: asking.signal, headers: { "content-type": "application/json", "x-explain-token": token }, body: JSON.stringify({ page, ...chosen, q }) });
       if (!r.ok) throw failed(r);
+      keptAs = r.headers.get("x-explain-at");
       const reader = r.body.getReader();
       const dec = new TextDecoder();
       for (;;) {
@@ -190,13 +195,10 @@
         s += dec.decode(value, { stream: true });
         answer(ad, s);
       }
-      // 消す only if the server kept it: asked, not read from the answer's words (an answer may say 失敗しました itself)
-      const kept = r.headers.get("x-explain-at");
-      const qa = await post("qa", { page: location.pathname }).then((x) => (x.ok ? x.json() : []), () => []);
-      if (qa.some((e) => e.at === kept)) keptAt(t, kept);
+      if (await keptHere(page, keptAs)) keptAt(t, keptAs);
     } catch (e) {
-      // Asked again: this one was stopped, and the server kept nothing of it
-      if (e.name === "AbortError") answer(ad, `${s}\n（止めました。残していません）`);
+      // Asked again: stopped, and kept only if it had ended at the server before that (then it says so with 消す)
+      if (e.name === "AbortError") { if (await keptHere(page, keptAs)) keptAt(t, keptAs); else answer(ad, `${s}\n（止めました。残していません）`); }
       else ad.textContent = `聞けませんでした：${e.name === "TypeError" ? "サーバーが止まっていないか確かめてください" : e.message}`;
     }
   };
