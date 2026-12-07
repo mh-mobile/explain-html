@@ -48,7 +48,7 @@ export function relay(v, st) {
     st.ended = t.endsWith("\n");
     return t;
   }
-  if (v.type === "result" && v.is_error) { st.failed = true; return `\n失敗しました：${v.result ?? ""}`; }
+  if (v.type === "result" && v.is_error) { st.failed = true; return `\n失敗しました：${String(v.result ?? "").replace(/\s+/g, " ")}`; }
   if (v.type !== "assistant") return "";
   let out = "";
   const content = v.message?.content;
@@ -301,7 +301,10 @@ function serve(dir, port) {
     // closed a second later even if something it started holds it.
     asking += 1;
     child.on("exit", () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 1000).unref());
+    // dropped: stopped here, so not kept even if it had just exited well (child.killed stays false for an exited one)
+    let dropped = false;
     const kill = () => {
+      dropped = true;
       child.kill();
       setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 5000).unref();
     };
@@ -318,8 +321,8 @@ function serve(dir, port) {
         res.write(relay(v, st));
       }
     });
-    // The reader closed the page or asked again: stop the agent. What it had said by then is not kept (killed).
-    res.on("close", () => { if (child.exitCode === null) kill(); });
+    // The reader closed the page or asked again before the end: stop the agent, and keep nothing of it (the page says so).
+    res.on("close", () => { if (!res.writableEnded) kill(); });
     child.on("close", (code) => {
       asking -= 1;
       clearTimeout(timer);
@@ -327,9 +330,9 @@ function serve(dir, port) {
       // Kept only when it ended well. Cut short or failed partway (an error, a crash, a signal from elsewhere): not
       // kept, and the page is told (its last line), so it offers no 消す. Stopped here (the page closed, asked again): the page says so.
       const failed = st.failed || code !== 0;
-      const keep = answer.trim() && !child.killed && !late && !failed;
+      const keep = answer.trim() && !dropped && !failed;
       if (late) res.write("\n（時間切れで止めました。残していません）");
-      else if (child.killed) {}
+      else if (dropped) {}
       else if (failed && !answer.trim()) { if (!st.failed) res.write(`\n失敗しました（${code ?? child.signalCode}）：${err.replace(/\s+/g, " ").trim()}`); }
       else if (failed) res.write("\n（残していません）");
       try {
